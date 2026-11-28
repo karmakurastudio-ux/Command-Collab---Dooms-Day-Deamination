@@ -1,0 +1,108 @@
+{
+  "entities": {
+    "CommanderProfile": {
+      "title": "CommanderProfile",
+      "description": "Cloud-synced SkySnake Commander career stats, campaign medals, and milestone-unlocked non-pay-to-win cosmetics.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the Commander.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callsign": {
+          "type": "string",
+          "description": "Pilot tactical callsign shown in War Rooms.",
+          "minLength": 1,
+          "maxLength": 22
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional Google display name.",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "preferredFaction": {
+          "type": "string",
+          "description": "Preferred coalition team.",
+          "enum": ["usa", "eu", "china", "japan", "russia", "dprk"]
+        },
+        "activeLiveryId": {
+          "type": "string",
+          "description": "Equipped visual jet livery unlocked via milestones.",
+          "enum": ["standard", "arctic_ghost", "solar_gold", "night_obsidian"]
+        },
+        "activeContrailId": {
+          "type": "string",
+          "description": "Equipped contrail and afterburner color theme.",
+          "enum": ["cyan_mach", "emerald_plasma", "amber_flare", "crimson_afterburn"]
+        },
+        "activeBadgeId": {
+          "type": "string",
+          "description": "Equipped Commander badge insignia.",
+          "enum": ["cadet_wings", "home_shield", "gulf_spear", "polar_star", "pacific_aegis", "global_apex"]
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest influence score recorded."
+        },
+        "bestBombers": {
+          "type": "integer",
+          "description": "Largest stealth bomber escort wing achieved."
+        },
+        "totalStarlinks": {
+          "type": "integer",
+          "description": "Cumulative orbital satellites destroyed."
+        },
+        "totalSamsSuppressed": {
+          "type": "integer",
+          "description": "Cumulative SAM radar sites suppressed."
+        },
+        "bestDistanceKm": {
+          "type": "integer",
+          "description": "Longest single sortie distance in km."
+        },
+        "completedMissions": {
+          "type": "object",
+          "description": "Map of completed campaign mission IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "callsign",
+        "preferredFaction",
+        "activeLiveryId",
+        "activeContrailId",
+        "activeBadgeId",
+        "bestScore",
+        "bestBombers",
+        "totalStarlinks",
+        "totalSamsSuppressed",
+        "bestDistanceKm",
+        "completedMissions",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/commanders/{commanderId}": {
+      "schema": {
+        "$ref": "#/entities/CommanderProfile"
+      },
+      "description": "Owner-isolated Commander cloud profile and milestone progress."
+    }
+  }
+}

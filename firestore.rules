@@ -1,0 +1,139 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(commanderId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == commanderId;
+    }
+
+    function isValidCompletedMissions(missions) {
+      return missions is map
+        && missions.keys().hasOnly(['home', 'hormuz', 'arctic', 'island_chain', 'global'])
+        && (!('home' in missions) || missions.home is bool)
+        && (!('hormuz' in missions) || missions.hormuz is bool)
+        && (!('arctic' in missions) || missions.arctic is bool)
+        && (!('island_chain' in missions) || missions.island_chain is bool)
+        && (!('global' in missions) || missions.global is bool);
+    }
+
+    function isValidCommanderProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'callsign',
+          'preferredFaction',
+          'activeLiveryId',
+          'activeContrailId',
+          'activeBadgeId',
+          'bestScore',
+          'bestBombers',
+          'totalStarlinks',
+          'totalSamsSuppressed',
+          'bestDistanceKm',
+          'completedMissions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'callsign',
+          'displayName',
+          'preferredFaction',
+          'activeLiveryId',
+          'activeContrailId',
+          'activeBadgeId',
+          'bestScore',
+          'bestBombers',
+          'totalStarlinks',
+          'totalSamsSuppressed',
+          'bestDistanceKm',
+          'completedMissions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.callsign is string
+        && data.callsign.size() >= 1
+        && data.callsign.size() <= 22
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 64))
+        && data.preferredFaction is string
+        && data.preferredFaction in ['usa', 'eu', 'china', 'japan', 'russia', 'dprk']
+        && data.activeLiveryId is string
+        && data.activeLiveryId in ['standard', 'arctic_ghost', 'solar_gold', 'night_obsidian']
+        && data.activeContrailId is string
+        && data.activeContrailId in ['cyan_mach', 'emerald_plasma', 'amber_flare', 'crimson_afterburn']
+        && data.activeBadgeId is string
+        && data.activeBadgeId in ['cadet_wings', 'home_shield', 'gulf_spear', 'polar_star', 'pacific_aegis', 'global_apex']
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000000
+        && data.bestBombers is int && data.bestBombers >= 0 && data.bestBombers <= 100
+        && data.totalStarlinks is int && data.totalStarlinks >= 0 && data.totalStarlinks <= 1000000
+        && data.totalSamsSuppressed is int && data.totalSamsSuppressed >= 0 && data.totalSamsSuppressed <= 1000000
+        && data.bestDistanceKm is int && data.bestDistanceKm >= 0 && data.bestDistanceKm <= 100000000
+        && isValidCompletedMissions(data.completedMissions)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /commanders/{commanderId} {
+      allow get: if isValidId(commanderId) && isVerifiedOwner(commanderId);
+      allow list: if isSignedIn()
+        && request.auth.token.email_verified == true
+        && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(commanderId)
+        && isVerifiedOwner(commanderId)
+        && isValidCommanderProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(commanderId)
+        && isVerifiedOwner(commanderId)
+        && isValidCommanderProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'callsign',
+          'displayName',
+          'preferredFaction',
+          'activeLiveryId',
+          'activeContrailId',
+          'activeBadgeId',
+          'bestScore',
+          'bestBombers',
+          'totalStarlinks',
+          'totalSamsSuppressed',
+          'bestDistanceKm',
+          'completedMissions',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

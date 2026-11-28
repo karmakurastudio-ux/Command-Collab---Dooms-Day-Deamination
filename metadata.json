@@ -1,0 +1,6 @@
+{
+  "name": "TerraSerpent",
+  "description": "A 3D Earth sphere Snake game mapped to real-world geography and live GPS geolocation.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
