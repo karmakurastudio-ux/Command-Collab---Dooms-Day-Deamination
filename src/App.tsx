@@ -1,336 +1,170 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   Award,
-  Check,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Compass,
   Crosshair,
-  Droplets,
-  Flame,
+  Eye,
+  EyeOff,
   Fuel,
-  Lock,
-  LogIn,
-  LogOut,
-  MessageSquare,
-  Navigation,
-  Palette,
+  Globe,
+  Headphones,
+  LifeBuoy,
+  MousePointer2,
+  Music,
   Pause,
+  Plane,
   Play,
   Radio,
   RotateCcw,
   Satellite,
-  Share2,
-  Shield,
-  Smartphone,
-  Target,
-  User as UserIcon,
-  Users,
+  ShieldCheck,
+  Sliders,
+  Sun,
+  Sunrise,
+  Moon,
+  Vibrate,
   Volume2,
   VolumeX,
-  Zap,
+  X,
 } from 'lucide-react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import fighterJetImg from './assets/images/unit_fighter_jet_1795944838687.jpg';
+import attackHeliImg from './assets/images/unit_attack_heli_1795944839913.jpg';
+import stealthDroneImg from './assets/images/unit_stealth_drone_1795944839827.jpg';
+import airlinerImg from './assets/images/unit_airliner_1795944838951.jpg';
 import {
   EarthSnakeCanvas,
   type CameraMode,
   type ControlMode,
   type GameStatus,
   type TelemetrySnapshot,
+  type TimeOfDayMode,
+  type TouchJoystickVisual,
 } from './components/EarthSnakeCanvas';
-import { CommsSidebar } from './components/CommsSidebar';
 import { FactionFlag } from './components/FactionFlag';
 import { RwrRadar } from './components/RwrRadar';
 import {
   FACTIONS,
   FACTION_LIST,
-  getCommanderCallout,
+  getCraftCategoryLabel,
+  type AirlinerBrand,
+  type CraftType,
   type FactionId,
 } from './geo/factions';
 import { MISSIONS, MISSION_LIST, type MissionId } from './geo/missions';
-import { formatCoord, getFriendlyCities, type WorldLocation } from './geo/worldData';
-import { soundEngine } from './audio/soundEngine';
-import {
-  BADGE_LIST,
-  BADGES,
-  CONTRAIL_LIST,
-  LIVERY_LIST,
-  type BadgeId,
-  type ContrailId,
-  type LiveryId,
-} from './cosmetics/cosmetics';
-import {
-  loadCareerStats,
-  loadCosmeticPrefs,
-  recordSortieResult,
-  saveCareerStats,
-  saveCosmeticPrefs,
-  type CareerStats,
-  type CosmeticLoadoutPrefs,
-} from './storage/careerStore';
-import {
-  saveCommanderCloudState,
-  signInWithGoogleCommander,
-  signOutCommander,
-  subscribeCommanderAuth,
-  syncAndLoadCommanderProfile,
-} from './firebase/commanderCloud';
-import {
-  SQUAD_ROLE_LIST,
-  SQUAD_ROLES,
-  WAR_ROOM_PRESETS,
-  type ChatMessage,
-  type RtcSignalPayload,
-  type SquadRoleId,
-} from './multiplayer/types';
-import { useWarRoomSocket } from './multiplayer/useWarRoomSocket';
+import { getFriendlyCities, type WorldLocation } from './geo/worldData';
+import { soundEngine, type SoundboardClipId } from './audio/soundEngine';
+import { hapticsEngine } from './audio/haptics';
+import { loadCareerStats, recordSortieResult, type CareerStats } from './storage/careerStore';
 
 function compassLabel(deg: number): string {
-  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const dirs = [
+    'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+    'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+  ];
   return dirs[Math.round(deg / 22.5) % 16];
 }
+
+const SOUNDBOARD_PADS: {
+  id: SoundboardClipId;
+  label: string;
+  keyHint: string;
+  accent: string;
+  haptic: () => void;
+}[] = [
+  { id: 'afterburner', label: 'Afterburner', keyHint: 'SHIFT', accent: 'border-amber-400/60 text-amber-200', haptic: () => hapticsEngine.boostEngage() },
+  { id: 'vulcan', label: 'Vulcan 20mm', keyHint: 'SPACE / LMB', accent: 'border-orange-400/60 text-orange-200', haptic: () => hapticsEngine.cannonBurst() },
+  { id: 'lock', label: 'RWR Lock', keyHint: 'ALERT', accent: 'border-rose-400/60 text-rose-200', haptic: () => hapticsEngine.warning() },
+  { id: 'missile', label: 'AGM Fox-2', keyHint: 'G / RMB', accent: 'border-cyan-400/60 text-cyan-200', haptic: () => hapticsEngine.missileLaunch() },
+  { id: 'bomb', label: 'JDAM Bomb', keyHint: 'B', accent: 'border-amber-500/60 text-amber-200', haptic: () => hapticsEngine.bombDrop() },
+  { id: 'roll', label: 'Barrel Roll', keyHint: 'R', accent: 'border-sky-400/60 text-sky-200', haptic: () => hapticsEngine.rollEvade() },
+  { id: 'escort', label: 'Escort Radio', keyHint: 'T', accent: 'border-emerald-400/60 text-emerald-200', haptic: () => hapticsEngine.escortPing() },
+  { id: 'refuel', label: 'Mid-Air Refuel', keyHint: 'TANKER', accent: 'border-teal-400/60 text-teal-200', haptic: () => hapticsEngine.refuelPulse() },
+];
 
 export default function App() {
   const [status, setStatus] = useState<GameStatus>('idle');
   const [factionId, setFactionId] = useState<FactionId>('usa');
   const [missionId, setMissionId] = useState<MissionId>('home');
-  const [controlMode, setControlMode] = useState<ControlMode>('arcade');
+  const [craftType, setCraftType] = useState<CraftType>('jet');
+  const [airlinerBrand, setAirlinerBrand] = useState<AirlinerBrand>('boeing');
+  const [timeOfDayMode, setTimeOfDayMode] = useState<TimeOfDayMode>('sunset');
   const [cameraMode, setCameraMode] = useState<CameraMode>('follow');
-  const [speedMultiplier, setSpeedMultiplier] = useState<number>(1);
+  const [controlMode] = useState<ControlMode>('arcade');
+  const [speedMultiplier] = useState<number>(1);
   const [muted, setMuted] = useState<boolean>(false);
-  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [musicMuted, setMusicMuted] = useState<boolean>(false);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(true);
+  const [soundboardOpen, setSoundboardOpen] = useState<boolean>(false);
+  const [cleanViewMode, setCleanViewMode] = useState<boolean>(false);
+  const [mouseSteerEnabled, setMouseSteerEnabled] = useState<boolean>(true);
+
+  const [graceSecLeft, setGraceSecLeft] = useState<number>(0);
+  const [freestyleSafe, setFreestyleSafe] = useState<boolean>(false);
+  const [hoverActive, setHoverActive] = useState<boolean>(false);
+
   const [resetSignal, setResetSignal] = useState<number>(0);
   const [orbitalStrikeSignal, setOrbitalStrikeSignal] = useState<number>(0);
   const [groundAttackSignal, setGroundAttackSignal] = useState<number>(0);
   const [asatFireSignal, setAsatFireSignal] = useState<number>(0);
+  const [rollSignal, setRollSignal] = useState<number>(0);
+  const [bombDropSignal, setBombDropSignal] = useState<number>(0);
+  const [callEscortSignal, setCallEscortSignal] = useState<number>(0);
+  const [clearWaypointSignal] = useState<number>(0);
 
-  const activeFaction = FACTIONS[factionId];
-  const activeMission = MISSIONS[missionId];
-  const factionCities = useMemo(() => getFriendlyCities(factionId), [factionId]);
-
-  // Geolocation state
-  const [originCoords, setOriginCoords] = useState<{ lat: number; lng: number }>({
-    lat: 37.7749,
-    lng: -122.4194,
-  });
-  const [selectedCityId, setSelectedCityId] = useState<string>('sf');
-  const [liveGpsCoords, setLiveGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'locked' | 'unavailable'>('idle');
-  const [gpsMessage, setGpsMessage] = useState<string>('Base: San Francisco');
-  const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
-
-  const [playMode, setPlayMode] = useState<'solo' | 'multiplayer'>('multiplayer');
-  const [cosmetics, setCosmetics] = useState<CosmeticLoadoutPrefs>(() => loadCosmeticPrefs());
-  const [cosmeticTab, setCosmeticTab] = useState<'livery' | 'contrail' | 'badge'>('livery');
-  const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
-  const [authBusy, setAuthBusy] = useState<boolean>(false);
-  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
-  const [aiRadioEnabled, setAiRadioEnabled] = useState<boolean>(false);
-  const [aiRadioNote, setAiRadioNote] = useState<string | null>(null);
-
+  const [joystickVisual, setJoystickVisual] = useState<TouchJoystickVisual | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [finalStats, setFinalStats] = useState<TelemetrySnapshot | null>(null);
   const [careerStats, setCareerStats] = useState<CareerStats>(() => loadCareerStats());
-  const [tiltEnabled, setTiltEnabled] = useState<boolean>(false);
-  const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
-  const [commanderCallout, setCommanderCallout] = useState<string>(() =>
-    getCommanderCallout('usa', 'launch')
-  );
   const [alertBanner, setAlertBanner] = useState<{
     text: string;
     tone: 'oil' | 'sam' | 'levelup' | 'starlink' | 'asat';
   } | null>(null);
 
-  // Multiplayer War Room, Squad Role & Comms Sidebar State
-  const [callsign, setCallsign] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem('skysnake_callsign_v1');
-      if (saved && saved.trim()) return saved.trim().slice(0, 22);
-    } catch {
-      // Ignore storage error
-    }
-    return `EAGLE-${Math.floor(10 + Math.random() * 89)}`;
-  });
-  const [roomId, setRoomId] = useState<string>('global-alpha');
-  const [squadRole, setSquadRole] = useState<SquadRoleId>('strike');
-  const [commsOpen, setCommsOpen] = useState<boolean>(false);
-  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
-  const [rtcSignalQueue, setRtcSignalQueue] = useState<
-    { fromId: string; payload: RtcSignalPayload }[]
-  >([]);
-  const prevMsgCountRef = useRef<number>(0);
-
-  const latestSyncRef = useRef({
-    callsign,
-    factionId,
-    cosmetics,
-    careerStats,
-  });
-  latestSyncRef.current = {
-    callsign,
-    factionId,
-    cosmetics,
-    careerStats,
-  };
-
-  useEffect(() => {
-    const unsubscribe = subscribeCommanderAuth(async (user) => {
-      setCloudUser(user);
-      if (!user) return;
-      try {
-        const snap = latestSyncRef.current;
-        const merged = await syncAndLoadCommanderProfile(user, {
-          callsign: snap.callsign,
-          displayName: user.displayName || snap.callsign,
-          preferredFaction: snap.factionId,
-          activeLiveryId: snap.cosmetics.activeLiveryId,
-          activeContrailId: snap.cosmetics.activeContrailId,
-          activeBadgeId: snap.cosmetics.activeBadgeId,
-          careerStats: snap.careerStats,
-        });
-        setCareerStats(merged.careerStats);
-        saveCareerStats(merged.careerStats);
-        const nextCosmetics: CosmeticLoadoutPrefs = {
-          activeLiveryId: merged.activeLiveryId,
-          activeContrailId: merged.activeContrailId,
-          activeBadgeId: merged.activeBadgeId,
-        };
-        setCosmetics(nextCosmetics);
-        saveCosmeticPrefs(nextCosmetics);
-        if (merged.callsign) {
-          setCallsign(merged.callsign);
-          try {
-            localStorage.setItem('skysnake_callsign_v1', merged.callsign);
-          } catch {
-            // Ignore local storage failure
-          }
-        }
-        setCloudNotice('Cloud Commander profile synced');
-      } catch (err) {
-        setCloudNotice(
-          err instanceof Error
-            ? 'Cloud sync notice: check connection or permissions.'
-            : 'Cloud sync unavailable; playing with local profile.'
-        );
-      }
-    });
-    return unsubscribe;
-  }, []);
-
-  const persistCloudIfSignedIn = useCallback(
-    async (
-      nextCareer: CareerStats,
-      nextCosmetics: CosmeticLoadoutPrefs,
-      nextCallsign: string,
-      nextFaction: FactionId
-    ) => {
-      if (!cloudUser) return;
-      try {
-        await saveCommanderCloudState(cloudUser, {
-          callsign: nextCallsign,
-          displayName: cloudUser.displayName || nextCallsign,
-          preferredFaction: nextFaction,
-          activeLiveryId: nextCosmetics.activeLiveryId,
-          activeContrailId: nextCosmetics.activeContrailId,
-          activeBadgeId: nextCosmetics.activeBadgeId,
-          careerStats: nextCareer,
-        });
-      } catch {
-        setCloudNotice('Cloud save deferred — local progress saved.');
-      }
-    },
-    [cloudUser]
-  );
-
-  const handleGoogleSignIn = useCallback(async () => {
-    setAuthBusy(true);
-    setCloudNotice(null);
-    try {
-      await signInWithGoogleCommander();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '';
-      if (message.includes('popup-closed-by-user')) {
-        setCloudNotice('Sign-in cancelled — continuing as guest pilot.');
-      } else {
-        setCloudNotice('Google Sign-In unavailable right now — continuing as guest.');
-      }
-    } finally {
-      setAuthBusy(false);
-    }
-  }, []);
-
-  const handleGoogleSignOut = useCallback(async () => {
-    setAuthBusy(true);
-    try {
-      await signOutCommander();
-      setCloudNotice('Signed out — playing as guest pilot.');
-    } catch {
-      setCloudNotice('Could not sign out cleanly.');
-    } finally {
-      setAuthBusy(false);
-    }
-  }, []);
-
-  const requestAiCommanderLine = useCallback(
-    async (
-      event: string,
-      detail?: string,
-      overrideFaction?: FactionId,
-      overrideMission?: MissionId,
-      snapOverride?: TelemetrySnapshot | null
-    ) => {
-      if (!aiRadioEnabled) return;
-      const f = FACTIONS[overrideFaction ?? factionId];
-      const m = MISSIONS[overrideMission ?? missionId];
-      const snap = snapOverride ?? telemetry;
-      try {
-        const res = await fetch('/api/commander-radio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            commanderCallsign: f.commanderCallsign,
-            factionName: f.name,
-            missionName: m.name,
-            event,
-            detail: detail || '',
-            territory: snap?.territory || 'Global Airspace',
-            beaconsCollected: snap?.beaconsCollected ?? 0,
-            targetCount: snap?.missionGoalCount ?? m.targetCount,
-            bombersInLine: snap?.bombersInLine ?? 0,
-          }),
-        });
-        const data = (await res.json()) as { text?: string; error?: string };
-        if (!res.ok) {
-          setAiRadioNote(data.error || 'AI Commander Radio unavailable.');
-          return;
-        }
-        if (data.text) {
-          setAiRadioNote(null);
-          setCommanderCallout(data.text);
-        }
-      } catch {
-        setAiRadioNote('AI Commander Radio network error — using coalition comms.');
-      }
-    },
-    [aiRadioEnabled, factionId, missionId, telemetry]
-  );
+  const activeFaction = FACTIONS[factionId];
+  const activeMission = MISSIONS[missionId];
+  const homeCity = useMemo(() => getFriendlyCities(factionId)[0], [factionId]);
+  const [originCoords, setOriginCoords] = useState<{ lat: number; lng: number }>(() => ({
+    lat: homeCity?.lat ?? 38.89,
+    lng: homeCity?.lng ?? -77.03,
+  }));
 
   const steerInputRef = useRef<number>(0);
   const climbInputRef = useRef<number>(0);
   const boostRef = useRef<boolean>(false);
-  const tiltZeroRef = useRef<number | null>(null);
+  const cannonFireRef = useRef<boolean>(false);
+  const hoverRef = useRef<boolean>(false);
   const keysHeldRef = useRef<{ left: boolean; right: boolean; up: boolean; down: boolean }>({
     left: false,
     right: false,
     up: false,
     down: false,
   });
-  const watchIdRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+
+  const showBanner = useCallback(
+    (text: string, tone: 'oil' | 'sam' | 'levelup' | 'starlink' | 'asat') => {
+      setAlertBanner({ text, tone });
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = window.setTimeout(() => setAlertBanner(null), 2600);
+    },
+    []
+  );
+
+  const toggleHoverMode = useCallback(() => {
+    setHoverActive((prev) => {
+      const next = !prev;
+      hoverRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const cycleLightingMode = useCallback(() => {
+    setTimeOfDayMode((prev) =>
+      prev === 'sunset' ? 'day' : prev === 'day' ? 'night' : 'sunset'
+    );
+  }, []);
 
   const updateSteerFromKeys = useCallback(() => {
     const { left, right } = keysHeldRef.current;
@@ -342,274 +176,26 @@ export default function App() {
     climbInputRef.current = (up ? 1 : 0) - (down ? 1 : 0);
   }, []);
 
-  const showBanner = useCallback(
-    (text: string, tone: 'oil' | 'sam' | 'levelup' | 'starlink' | 'asat') => {
-      setAlertBanner({ text, tone });
-      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-      bannerTimerRef.current = window.setTimeout(() => {
-        setAlertBanner(null);
-      }, 3100);
-    },
-    []
-  );
-
-  const handleCallsignChange = useCallback((next: string) => {
-    const cleaned = next.slice(0, 22);
-    setCallsign(cleaned);
-    try {
-      if (cleaned.trim()) localStorage.setItem('skysnake_callsign_v1', cleaned.trim());
-    } catch {
-      // Ignore storage failure
+  // Sync procedural soundtrack with flight playback and mute settings
+  useEffect(() => {
+    if (status === 'playing' && !muted && !musicMuted) {
+      soundEngine.startSoundtrack();
+    } else {
+      soundEngine.stopSoundtrack();
     }
-  }, []);
-
-  const handleSelectLivery = useCallback(
-    (id: LiveryId) => {
-      const next: CosmeticLoadoutPrefs = { ...cosmetics, activeLiveryId: id };
-      setCosmetics(next);
-      saveCosmeticPrefs(next);
-      void persistCloudIfSignedIn(careerStats, next, callsign, factionId);
-    },
-    [cosmetics, careerStats, callsign, factionId, persistCloudIfSignedIn]
-  );
-
-  const handleSelectContrail = useCallback(
-    (id: ContrailId) => {
-      const next: CosmeticLoadoutPrefs = { ...cosmetics, activeContrailId: id };
-      setCosmetics(next);
-      saveCosmeticPrefs(next);
-      void persistCloudIfSignedIn(careerStats, next, callsign, factionId);
-    },
-    [cosmetics, careerStats, callsign, factionId, persistCloudIfSignedIn]
-  );
-
-  const handleSelectBadge = useCallback(
-    (id: BadgeId) => {
-      const next: CosmeticLoadoutPrefs = { ...cosmetics, activeBadgeId: id };
-      setCosmetics(next);
-      saveCosmeticPrefs(next);
-      void persistCloudIfSignedIn(careerStats, next, callsign, factionId);
-    },
-    [cosmetics, careerStats, callsign, factionId, persistCloudIfSignedIn]
-  );
-
-  const handleIncomingCallout = useCallback(
-    (msg: ChatMessage) => {
-      soundEngine.playRadioChirp();
-      const shortFac = FACTIONS[msg.factionId].shortName;
-      setCommanderCallout(`${msg.senderCallsign} (${shortFac}): ${msg.text}`);
-      showBanner(`${msg.senderCallsign}: ${msg.text}`, 'starlink');
-    },
-    [showBanner]
-  );
-
-  const handleRtcSignal = useCallback((fromId: string, payload: RtcSignalPayload) => {
-    setRtcSignalQueue((prev) => [...prev, { fromId, payload }]);
-  }, []);
-
-  const shiftRtcSignal = useCallback(() => {
-    setRtcSignalQueue((prev) => prev.slice(1));
-  }, []);
-
-  const {
-    connectionState,
-    selfId,
-    players: roomPlayers,
-    remotePlayers,
-    messages: chatMessages,
-    roomSummaries,
-    sendChatMessage,
-    sendVoiceState,
-    sendRtcSignal,
-  } = useWarRoomSocket({
-    enabled: playMode === 'multiplayer',
-    roomId,
-    callsign,
-    factionId,
-    role: squadRole,
-    missionId,
-    status,
-    lat: telemetry?.lat ?? originCoords.lat,
-    lng: telemetry?.lng ?? originCoords.lng,
-    headingDeg: telemetry?.headingDeg ?? 45,
-    altitudeKm: telemetry?.altitudeKm ?? 10,
-    aircraftName: telemetry?.activeAircraftName ?? activeFaction.level1Jet,
-    jetLevel: telemetry?.jetLevel ?? 1,
-    onIncomingCallout: handleIncomingCallout,
-    onRtcSignal: handleRtcSignal,
-  });
+  }, [status, muted, musicMuted]);
 
   useEffect(() => {
-    if (commsOpen) {
-      setUnreadChatCount(0);
-    } else if (chatMessages.length > prevMsgCountRef.current) {
-      const added = chatMessages.length - prevMsgCountRef.current;
-      setUnreadChatCount((c) => Math.min(99, c + added));
+    if (status !== 'playing') {
+      cannonFireRef.current = false;
+      boostRef.current = false;
     }
-    prevMsgCountRef.current = chatMessages.length;
-  }, [chatMessages.length, commsOpen]);
+  }, [status]);
 
-  // Request live browser geolocation
-  const requestGeolocation = useCallback((relaunchSortie: boolean = false) => {
-    if (!('geolocation' in navigator)) {
-      setGpsStatus('unavailable');
-      setGpsMessage('Geolocation unavailable in this browser');
-      return;
-    }
-
-    setGpsStatus('locating');
-    setGpsMessage('Acquiring GPS fix...');
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setLiveGpsCoords({ lat, lng });
-        setOriginCoords({ lat, lng });
-        setSelectedCityId('gps');
-        setMissionId('home');
-        setGpsAccuracyM(Math.round(pos.coords.accuracy));
-        setGpsStatus('locked');
-        setGpsMessage(`GPS Locked · ${formatCoord(lat, 'N', 'S')}, ${formatCoord(lng, 'E', 'W')}`);
-        soundEngine.playGpsLock();
-        if (relaunchSortie) {
-          setResetSignal((n) => n + 1);
-        }
-      },
-      (err) => {
-        setGpsStatus('unavailable');
-        const reason =
-          err.code === err.PERMISSION_DENIED
-            ? 'GPS permission declined · Using allied base'
-            : 'GPS signal unavailable · Using allied base';
-        setGpsMessage(reason);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 9000,
-        maximumAge: 15000,
-      }
-    );
-
-    if (watchIdRef.current === null) {
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
-          setLiveGpsCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
-          setGpsAccuracyM(Math.round(pos.coords.accuracy));
-          setGpsStatus('locked');
-        },
-        () => {},
-        {
-          enableHighAccuracy: true,
-          maximumAge: 5000,
-        }
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    if ('permissions' in navigator && 'geolocation' in navigator) {
-      navigator.permissions
-        .query({ name: 'geolocation' })
-        .then((perm) => {
-          if (perm.state === 'granted') {
-            requestGeolocation(true);
-          }
-        })
-        .catch(() => {});
-    }
-    return () => {
-      if (watchIdRef.current !== null && 'geolocation' in navigator) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-    };
-  }, [requestGeolocation]);
-
-  const triggerOrbitalStrike = useCallback(() => {
-    setOrbitalStrikeSignal((n) => n + 1);
-  }, []);
-
-  const triggerGroundAttack = useCallback(() => {
-    setGroundAttackSignal((n) => n + 1);
-  }, []);
-
-  const triggerAsatFire = useCallback(() => {
-    setAsatFireSignal((n) => n + 1);
-  }, []);
-
-  const handleToggleTilt = useCallback(async () => {
-    if (tiltEnabled) {
-      setTiltEnabled(false);
-      tiltZeroRef.current = null;
-      steerInputRef.current = 0;
-      return;
-    }
-    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
-      showBanner('Tilt steering requires a device orientation sensor', 'starlink');
-      return;
-    }
-    const devOrient = window.DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<'granted' | 'denied'>;
-    };
-    if (typeof devOrient.requestPermission === 'function') {
-      try {
-        const perm = await devOrient.requestPermission();
-        if (perm !== 'granted') {
-          showBanner('Motion sensor permission declined · Use touch or keys', 'sam');
-          return;
-        }
-      } catch {
-        showBanner('Motion sensor permission unavailable on this device', 'sam');
-        return;
-      }
-    }
-    tiltZeroRef.current = null;
-    setTiltEnabled(true);
-    showBanner('Tilt steering active · Hold device comfortably to fly', 'starlink');
-  }, [tiltEnabled, showBanner]);
-
-  const handleRecenterTilt = useCallback(() => {
-    tiltZeroRef.current = null;
-    showBanner('Tilt neutral angle recentered', 'starlink');
-  }, [showBanner]);
-
-  useEffect(() => {
-    if (!tiltEnabled || status !== 'playing') return;
-
-    const onOrientation = (e: DeviceOrientationEvent) => {
-      if (keysHeldRef.current.left || keysHeldRef.current.right) return;
-      const angle = window.screen?.orientation?.angle ?? 0;
-      let rawRoll = 0;
-      if (angle === 90) rawRoll = e.beta ?? 0;
-      else if (angle === -90 || angle === 270) rawRoll = -(e.beta ?? 0);
-      else if (angle === 180) rawRoll = -(e.gamma ?? 0);
-      else rawRoll = e.gamma ?? 0;
-
-      if (tiltZeroRef.current === null) {
-        tiltZeroRef.current = rawRoll;
-      }
-      const delta = rawRoll - tiltZeroRef.current;
-      const deadzone = 4;
-      if (Math.abs(delta) <= deadzone) {
-        steerInputRef.current = 0;
-        return;
-      }
-      const signed = delta > 0 ? delta - deadzone : delta + deadzone;
-      steerInputRef.current = Math.max(-1, Math.min(1, signed / 24));
-    };
-
-    window.addEventListener('deviceorientation', onOrientation);
-    return () => {
-      window.removeEventListener('deviceorientation', onOrientation);
-      if (!keysHeldRef.current.left && !keysHeldRef.current.right) {
-        steerInputRef.current = 0;
-      }
-    };
-  }, [tiltEnabled, status]);
-
+  // International Standard Flight & Combat Controls:
+  // W / ArrowUp = Climb Up | S / ArrowDown = Dive Down | A / ArrowLeft = Bank Left | D / ArrowRight = Bank Right
+  // Shift = Afterburner Boost | Space / C = Vulcan Cannon | G / Enter = Missile | B = Bomb | R = Barrel Roll
+  // V = Hover | E = Wing Strike | F = ASAT | T = Call Friendly Escort & Tanker | M = Mouse Flight | P / Esc = Pause
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -631,41 +217,101 @@ export default function App() {
           keysHeldRef.current.right = true;
           updateSteerFromKeys();
           break;
-        case 'KeyQ':
+        case 'ArrowUp':
+        case 'KeyW':
         case 'PageUp':
           keysHeldRef.current.up = true;
           updateClimbFromKeys();
           break;
-        case 'KeyZ':
+        case 'ArrowDown':
+        case 'KeyS':
         case 'PageDown':
           keysHeldRef.current.down = true;
           updateClimbFromKeys();
           break;
-        case 'ArrowUp':
-        case 'KeyW':
         case 'ShiftLeft':
         case 'ShiftRight':
           boostRef.current = true;
-          break;
-        case 'KeyE':
-          setOrbitalStrikeSignal((n) => n + 1);
-          break;
-        case 'KeyG':
-          setGroundAttackSignal((n) => n + 1);
-          break;
-        case 'KeyF':
-          setAsatFireSignal((n) => n + 1);
+          if (!e.repeat) hapticsEngine.boostEngage();
           break;
         case 'Space':
           e.preventDefault();
-          setStatus((prev) => {
-            if (prev === 'playing') return 'paused';
-            if (prev === 'paused' || prev === 'idle') return 'playing';
-            return prev;
-          });
+          cannonFireRef.current = true;
+          if (!e.repeat) hapticsEngine.cannonBurst();
+          break;
+        case 'KeyC':
+        case 'KeyJ':
+          cannonFireRef.current = true;
+          if (!e.repeat) hapticsEngine.cannonBurst();
+          break;
+        case 'KeyR':
+          if (!e.repeat) {
+            hapticsEngine.rollEvade();
+            setRollSignal((n) => n + 1);
+          }
+          break;
+        case 'KeyB':
+          if (!e.repeat) {
+            hapticsEngine.bombDrop();
+            setBombDropSignal((n) => n + 1);
+          }
+          break;
+        case 'KeyE':
+          if (!e.repeat) {
+            hapticsEngine.fire();
+            setOrbitalStrikeSignal((n) => n + 1);
+          }
+          break;
+        case 'KeyG':
+        case 'KeyK':
+          if (!e.repeat) {
+            hapticsEngine.missileLaunch();
+            setGroundAttackSignal((n) => n + 1);
+          }
+          break;
+        case 'Enter':
+          if (
+            !(e.target instanceof HTMLButtonElement) &&
+            !(e.target instanceof HTMLAnchorElement)
+          ) {
+            hapticsEngine.missileLaunch();
+            setGroundAttackSignal((n) => n + 1);
+          }
+          break;
+        case 'KeyF':
+          if (!e.repeat) {
+            hapticsEngine.missileLaunch();
+            setAsatFireSignal((n) => n + 1);
+          }
+          break;
+        case 'KeyV':
+          if (!e.repeat) toggleHoverMode();
+          break;
+        case 'KeyT':
+          if (!e.repeat) {
+            setCallEscortSignal((n) => n + 1);
+            showBanner('ESCORT & TANKER INBOUND', 'oil');
+          }
+          break;
+        case 'KeyM':
+          if (!e.repeat) {
+            setMouseSteerEnabled((prev) => {
+              const next = !prev;
+              showBanner(next ? 'MOUSE FLIGHT ON' : 'MOUSE FLIGHT OFF', 'starlink');
+              return next;
+            });
+          }
+          break;
+        case 'KeyP':
+        case 'Escape':
+          if (!e.repeat) {
+            setStatus((prev) =>
+              prev === 'playing' ? 'paused' : prev === 'paused' ? 'playing' : prev
+            );
+          }
           break;
         case 'KeyH':
-          setDockCollapsed((prev) => !prev);
+          if (!e.repeat) setCleanViewMode((prev) => !prev);
           break;
       }
     };
@@ -682,44 +328,70 @@ export default function App() {
           keysHeldRef.current.right = false;
           updateSteerFromKeys();
           break;
-        case 'KeyQ':
+        case 'ArrowUp':
+        case 'KeyW':
         case 'PageUp':
           keysHeldRef.current.up = false;
           updateClimbFromKeys();
           break;
-        case 'KeyZ':
+        case 'ArrowDown':
+        case 'KeyS':
         case 'PageDown':
           keysHeldRef.current.down = false;
           updateClimbFromKeys();
           break;
-        case 'ArrowUp':
-        case 'KeyW':
         case 'ShiftLeft':
         case 'ShiftRight':
           boostRef.current = false;
           break;
+        case 'Space':
+        case 'KeyC':
+        case 'KeyJ':
+          cannonFireRef.current = false;
+          break;
       }
+    };
+
+    const onWindowBlur = () => {
+      cannonFireRef.current = false;
+      boostRef.current = false;
+      keysHeldRef.current = { left: false, right: false, up: false, down: false };
+      updateSteerFromKeys();
+      updateClimbFromKeys();
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
-  }, [updateSteerFromKeys, updateClimbFromKeys]);
+  }, [updateSteerFromKeys, updateClimbFromKeys, toggleHoverMode, showBanner]);
+
+  useEffect(() => {
+    if (status !== 'playing' || freestyleSafe || graceSecLeft <= 0) return;
+    const timer = window.setTimeout(() => {
+      setGraceSecLeft((prev) => {
+        if (prev <= 1) {
+          soundEngine.playRadioChirp(factionId);
+          hapticsEngine.warning();
+          showBanner('MISSION LIVE', 'starlink');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [status, freestyleSafe, graceSecLeft, factionId, showBanner]);
 
   const handleFactionChange = (nextFaction: FactionId) => {
     setFactionId(nextFaction);
     setFinalStats(null);
-    const nextCities = getFriendlyCities(nextFaction);
-    if (selectedCityId !== 'gps' || !liveGpsCoords) {
-      const homeCity = nextCities[0];
-      if (homeCity) {
-        setSelectedCityId(homeCity.id);
-        setOriginCoords({ lat: homeCity.lat, lng: homeCity.lng });
-        setGpsMessage(`Base: ${homeCity.name}, ${homeCity.country}`);
-      }
+    const city = getFriendlyCities(nextFaction)[0];
+    if (city) {
+      setOriginCoords({ lat: city.lat, lng: city.lng });
     }
     setResetSignal((n) => n + 1);
   };
@@ -730,83 +402,41 @@ export default function App() {
     setResetSignal((n) => n + 1);
   };
 
-  const handleCityChange = (cityId: string) => {
-    setSelectedCityId(cityId);
-    if (cityId === 'gps' && liveGpsCoords) {
-      setOriginCoords(liveGpsCoords);
-      setGpsMessage(
-        `GPS Locked · ${formatCoord(liveGpsCoords.lat, 'N', 'S')}, ${formatCoord(liveGpsCoords.lng, 'E', 'W')}`
-      );
-      setResetSignal((n) => n + 1);
-      return;
-    }
-    const found = factionCities.find((c) => c.id === cityId) ?? getFriendlyCities(factionId)[0];
-    if (found) {
-      setOriginCoords({ lat: found.lat, lng: found.lng });
-      setGpsMessage(`Base: ${found.name}, ${found.country}`);
-      setResetSignal((n) => n + 1);
-    }
-  };
-
-  const handleStartOrResume = () => {
+  const handleLaunchOrResume = () => {
     if (status === 'wasted') {
       setFinalStats(null);
       setResetSignal((n) => n + 1);
     }
     if (status === 'idle' || status === 'wasted') {
-      setCommanderCallout(getCommanderCallout(factionId, 'launch', MISSIONS[missionId].name));
-      void requestAiCommanderLine('launch', MISSIONS[missionId].name);
+      setGraceSecLeft(30);
+      hapticsEngine.tap();
+      soundEngine.playFactionLaunch(factionId, craftType);
     }
-    setStatus('playing');
-  };
-
-  const handleContinueEndless = () => {
-    setFinalStats(null);
+    setSoundboardOpen(false);
     setStatus('playing');
   };
 
   const handleRestart = () => {
     setFinalStats(null);
     setResetSignal((n) => n + 1);
-    setCommanderCallout(getCommanderCallout(factionId, 'launch', MISSIONS[missionId].name));
-    void requestAiCommanderLine('launch', MISSIONS[missionId].name);
+    setGraceSecLeft(30);
+    setSoundboardOpen(false);
+    hapticsEngine.tap();
+    soundEngine.playFactionLaunch(factionId, craftType);
     setStatus('playing');
   };
 
-  const handleAdvanceCampaignMission = () => {
+  const handleAdvanceCampaign = () => {
     const nextId = activeMission.nextMissionId;
     if (!nextId) return;
     setMissionId(nextId);
     setFinalStats(null);
     setResetSignal((n) => n + 1);
-    setCommanderCallout(getCommanderCallout(factionId, 'launch', MISSIONS[nextId].name));
-    void requestAiCommanderLine('launch', MISSIONS[nextId].name, factionId, nextId);
+    setGraceSecLeft(30);
+    hapticsEngine.tap();
+    soundEngine.playFactionLaunch(factionId, craftType);
     setStatus('playing');
   };
-
-  const handleCopyRunSummary = useCallback(async (snapshot: TelemetrySnapshot, won: boolean) => {
-    const faction = FACTIONS[factionId];
-    const mission = MISSIONS[missionId];
-    const sectorsOverflown =
-      snapshot.countriesVisited.length > 0
-        ? snapshot.countriesVisited.slice(0, 6).join(', ')
-        : snapshot.territory;
-    const summaryText = [
-      `SkySnake: Operation Global Horizon — ${won ? 'MISSION COMPLETED' : 'SORTIE LOST'}`,
-      `Commander: ${faction.commanderTitle} (${faction.name}) · ${snapshot.activeAircraftName}`,
-      `Theater: ${mission.shortLabel} (${mission.storyPhase})`,
-      `Influence: ${snapshot.score.toLocaleString()} | Objectives: ${snapshot.beaconsCollected}/${snapshot.missionGoalCount} | Escort Wing: ${snapshot.bombersInLine}x ${faction.bomberName}`,
-      `SAMs Suppressed: ${snapshot.samsSuppressed} | Starlinks Hit: ${snapshot.starlinksDestroyed} | Distance: ${snapshot.distanceKm.toLocaleString()} km`,
-      `Airspace Traversed: ${sectorsOverflown}`,
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(summaryText);
-      setCopiedSummary(true);
-      window.setTimeout(() => setCopiedSummary(false), 2400);
-    } catch {
-      showBanner('Summary ready — clipboard permission unavailable in this view', 'starlink');
-    }
-  }, [factionId, missionId, showBanner]);
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -814,196 +444,294 @@ export default function App() {
     soundEngine.setMuted(next);
   };
 
+  const handleToggleMusic = () => {
+    const next = !musicMuted;
+    setMusicMuted(next);
+    soundEngine.setMusicMuted(next);
+  };
+
+  const handleToggleHaptics = () => {
+    const next = !hapticsEnabled;
+    setHapticsEnabled(next);
+    hapticsEngine.setEnabled(next);
+    if (next) hapticsEngine.tap();
+  };
+
   const handleBeaconCaptured = useCallback(
     (loc: WorldLocation, total: number) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'capture', loc.name));
-      showBanner(
-        `Secured ${FACTIONS[factionId].resourceName}: ${loc.name} (${total}/${MISSIONS[missionId].targetCount}) · +1 Armor`,
-        'oil'
-      );
+      hapticsEngine.collect();
+      if (graceSecLeft > 0 && !freestyleSafe) setGraceSecLeft(0);
+      showBanner(`${loc.name} (${total}/${MISSIONS[missionId].targetCount})`, 'oil');
     },
-    [factionId, missionId, showBanner]
+    [missionId, showBanner, graceSecLeft, freestyleSafe]
   );
 
   const handleLevelUp = useCallback(
-    (newLevel: 2 | 3, aircraftTitle: string) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'levelup', aircraftTitle));
-      void requestAiCommanderLine('levelup', aircraftTitle);
+    (newLevel: 0 | 1 | 2 | 3, aircraftTitle: string) => {
+      hapticsEngine.collect();
+      showBanner(`TIER ${newLevel} · ${aircraftTitle}`, 'levelup');
+    },
+    [showBanner]
+  );
+
+  const handleTierDowngrade = useCallback(
+    (_newLevel: 0 | 1 | 2 | 3, aircraftTitle: string) => {
+      hapticsEngine.warning();
+      showBanner(`Airframe Step-Down · ${aircraftTitle}`, 'sam');
+    },
+    [showBanner]
+  );
+
+  const handleBaseRepaired = useCallback(
+    (baseName: string) => {
+      hapticsEngine.collect();
+      showBanner(`Refueled & Repaired · ${baseName}`, 'oil');
+    },
+    [showBanner]
+  );
+
+  const handleEscortRefuel = useCallback(
+    (baseName: string, mode: 'escort_base' | 'midair_refuel') => {
+      hapticsEngine.refuelPulse();
       showBanner(
-        `TIER ${newLevel} CLEARANCE: ${aircraftTitle} · Escort Wing Bonus & Speed Boost`,
-        'levelup'
+        mode === 'midair_refuel'
+          ? `Tanker Refueling · Escort → ${baseName}`
+          : `Escort → ${baseName}`,
+        'oil'
       );
     },
-    [factionId, showBanner, requestAiCommanderLine]
+    [showBanner]
+  );
+
+  const handleNavalDestroyed = useCallback(
+    (unitName: string) => {
+      hapticsEngine.collect();
+      showBanner(`Sunk: ${unitName} (+20% Fuel)`, 'asat');
+    },
+    [showBanner]
   );
 
   const handleSamHit = useCallback(
-    (cityName: string, samName: string, remaining: number) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'sam_lock', cityName));
-      showBanner(`${samName} Hit from ${cityName} · Armor ${remaining}/5`, 'sam');
+    (cityName: string, _samName: string, remaining: number) => {
+      hapticsEngine.warning();
+      showBanner(`Hit from ${cityName} · Armor ${remaining}/8`, 'sam');
     },
-    [factionId, showBanner]
+    [showBanner]
   );
 
   const handleSamSuppressed = useCallback(
     (cityName: string) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'sam_suppressed', cityName));
-      void requestAiCommanderLine('sam_suppressed', cityName);
-      showBanner(`${cityName} SAM Radar Suppressed — Air Corridor Open`, 'starlink');
+      hapticsEngine.collect();
+      showBanner(`Suppressed ${cityName}`, 'starlink');
     },
-    [factionId, showBanner, requestAiCommanderLine]
-  );
-
-  const handleStarlinkDestroyed = useCallback(
-    (totalDestroyed: number) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'asat_kill'));
-      void requestAiCommanderLine('asat_kill', `Satellite #${totalDestroyed}`);
-      showBanner(
-        `Starlink Satellite Destroyed (#${totalDestroyed}) · +250 Influence · Escort Wing +1`,
-        'asat'
-      );
-    },
-    [factionId, showBanner, requestAiCommanderLine]
+    [showBanner]
   );
 
   const handleDebrisHit = useCallback(
     (remaining: number) => {
-      showBanner(`Kessler Orbital Debris Impact · Armor ${remaining}/5`, 'asat');
+      hapticsEngine.warning();
+      showBanner(`Orbital Debris · Armor ${remaining}/8`, 'asat');
+    },
+    [showBanner]
+  );
+
+  const handleStarlinkDestroyed = useCallback(
+    (total: number) => {
+      hapticsEngine.collect();
+      showBanner(`Satellite Hit (#${total})`, 'asat');
+    },
+    [showBanner]
+  );
+
+  const handleRescuePickup = useCallback(
+    (zoneName: string) => {
+      hapticsEngine.collect();
+      showBanner(`Rescue Aboard · ${zoneName}`, 'oil');
+    },
+    [showBanner]
+  );
+
+  const handleRescueComplete = useCallback(
+    (baseName: string) => {
+      hapticsEngine.victory();
+      showBanner(`Rescue Delivered · ${baseName}`, 'levelup');
+    },
+    [showBanner]
+  );
+
+  const handleSupplyCollected = useCallback(
+    (kind: 'fuel' | 'ammo' | 'bonus') => {
+      hapticsEngine.collect();
+      showBanner(
+        kind === 'fuel' ? '+Fuel Refill' : kind === 'ammo' ? '+Ordnance Overclock' : '+Bonus Armor',
+        'oil'
+      );
+    },
+    [showBanner]
+  );
+
+  const handleFriendlyFireWarning = useCallback(
+    (targetName: string, penaltyPts: number) => {
+      hapticsEngine.warning();
+      showBanner(`Allied Target: ${targetName} (-${penaltyPts})`, 'sam');
     },
     [showBanner]
   );
 
   const handleMissionComplete = useCallback(
     (snapshot: TelemetrySnapshot) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'victory'));
-      void requestAiCommanderLine('victory', MISSIONS[missionId].name, factionId, missionId, snapshot);
+      hapticsEngine.victory();
       setStatus('mission_complete');
       setFinalStats(snapshot);
-      setCareerStats((prev) => {
-        const next = recordSortieResult(prev, {
+      setCareerStats((prev) =>
+        recordSortieResult(prev, {
           score: snapshot.score,
           bombersInLine: snapshot.bombersInLine,
           starlinksDestroyed: snapshot.starlinksDestroyed,
           samsSuppressed: snapshot.samsSuppressed,
           distanceKm: snapshot.distanceKm,
-          completedMissionId: missionId,
-        });
-        void persistCloudIfSignedIn(next, cosmetics, callsign, factionId);
-        return next;
-      });
+          completedMissionId: missionId !== 'custom' ? missionId : undefined,
+        })
+      );
     },
-    [factionId, missionId, cosmetics, callsign, persistCloudIfSignedIn, requestAiCommanderLine]
+    [missionId]
   );
 
-  const handleWasted = useCallback(
-    (snapshot: TelemetrySnapshot) => {
-      setCommanderCallout(getCommanderCallout(factionId, 'defeat'));
-      void requestAiCommanderLine('defeat', snapshot.territory, factionId, missionId, snapshot);
-      setStatus('wasted');
-      setFinalStats(snapshot);
-      setCareerStats((prev) => {
-        const next = recordSortieResult(prev, {
-          score: snapshot.score,
-          bombersInLine: snapshot.bombersInLine,
-          starlinksDestroyed: snapshot.starlinksDestroyed,
-          samsSuppressed: snapshot.samsSuppressed,
-          distanceKm: snapshot.distanceKm,
-        });
-        void persistCloudIfSignedIn(next, cosmetics, callsign, factionId);
-        return next;
-      });
-    },
-    [factionId, missionId, cosmetics, callsign, persistCloudIfSignedIn, requestAiCommanderLine]
-  );
-
-  const handleSimulateGpsStep = () => {
-    const base = liveGpsCoords || originCoords;
-    const bearing = Math.random() * 360;
-    const dLat = Math.cos((bearing * Math.PI) / 180) * 1.8;
-    const dLng = Math.sin((bearing * Math.PI) / 180) * 1.8;
-    const nextLat = Math.max(-80, Math.min(80, base.lat + dLat));
-    const nextLng = ((base.lng + dLng + 540) % 360) - 180;
-    setLiveGpsCoords({ lat: nextLat, lng: nextLng });
-    setGpsStatus('locked');
-    setGpsMessage(
-      `GPS Waypoint · ${formatCoord(nextLat, 'N', 'S')}, ${formatCoord(nextLng, 'E', 'W')}`
+  const handleWasted = useCallback((snapshot: TelemetrySnapshot) => {
+    hapticsEngine.warning();
+    setStatus('wasted');
+    setFinalStats(snapshot);
+    setCareerStats((prev) =>
+      recordSortieResult(prev, {
+        score: snapshot.score,
+        bombersInLine: snapshot.bombersInLine,
+        starlinksDestroyed: snapshot.starlinksDestroyed,
+        samsSuppressed: snapshot.samsSuppressed,
+        distanceKm: snapshot.distanceKm,
+      })
     );
-    soundEngine.playGpsLock();
-  };
+  }, []);
 
-  const strikeReady = (telemetry?.strikeCooldownSec ?? 0) === 0;
-  const groundReady =
-    Boolean(telemetry?.groundTargetCity) && (telemetry?.groundAttackCooldownSec ?? 0) === 0;
-  const ordnanceShort = telemetry?.ordnanceType === 'bomb' ? 'Bomb' : 'AGM';
-  const asatReady =
-    Boolean(telemetry?.canShootStarlink && telemetry?.starlinkLocked) &&
-    (telemetry?.asatCooldownSec ?? 0) === 0;
-  const currentGoalCount = telemetry?.missionGoalCount ?? activeMission.targetCount;
+  const defaultCraftTitle =
+    craftType === 'drone'
+      ? activeFaction.droneName
+      : craftType === 'helicopter'
+      ? activeFaction.helicopterName
+      : craftType === 'airliner'
+      ? airlinerBrand === 'airbus'
+        ? 'Airbus A350-900 XWB'
+        : 'Boeing 787-9 Dreamliner'
+      : activeFaction.level1Jet;
+
+  const activeCraftName = telemetry?.activeAircraftName ?? defaultCraftTitle;
+  const activeCraftCategory = getCraftCategoryLabel(craftType);
+  const activeCraftImage =
+    craftType === 'helicopter'
+      ? attackHeliImg
+      : craftType === 'drone'
+      ? stealthDroneImg
+      : craftType === 'airliner'
+      ? airlinerImg
+      : fighterJetImg;
+
+  const craftCards = useMemo(
+    () => [
+      {
+        id: 'jet' as const,
+        category: 'Fighter Jet',
+        modelName: activeFaction.level1Jet,
+        img: fighterJetImg,
+      },
+      {
+        id: 'helicopter' as const,
+        category: 'Attack Heli',
+        modelName: activeFaction.helicopterName,
+        img: attackHeliImg,
+      },
+      {
+        id: 'drone' as const,
+        category: 'Stealth Drone',
+        modelName: activeFaction.droneName,
+        img: stealthDroneImg,
+      },
+      {
+        id: 'airliner' as const,
+        category: 'Airliner',
+        modelName: airlinerBrand === 'airbus' ? 'Airbus A350-900' : 'Boeing 787-9',
+        img: airlinerImg,
+      },
+    ],
+    [activeFaction, airlinerBrand]
+  );
+
   const fuelPct = Math.round(telemetry?.fuelPct ?? 100);
+  const altPct = Math.min(100, Math.round(((telemetry?.altitudeKm ?? 10) / 78) * 100));
+  const spdPct = Math.min(100, Math.round(((telemetry?.speedKmh ?? 950) / 2200) * 100));
+  const integrity = telemetry?.integrity ?? 8;
+  const maxIntegrity = telemetry?.maxIntegrity ?? 8;
+  const TimeIcon = timeOfDayMode === 'sunset' ? Sunrise : timeOfDayMode === 'day' ? Sun : Moon;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#050912] text-slate-100 select-none">
-      {/* Full-viewport 3D Earth Canvas */}
+      {/* Full-Viewport 4K 3D Earth Sphere */}
       <EarthSnakeCanvas
         status={status}
         factionId={factionId}
         missionId={missionId}
-        squadRole={squadRole}
-        liveryId={cosmetics.activeLiveryId}
-        contrailId={cosmetics.activeContrailId}
-        remotePlayers={remotePlayers}
+        craftType={craftType}
+        airlinerBrand={airlinerBrand}
+        timeOfDayMode={timeOfDayMode}
+        graceActive={graceSecLeft > 0 || freestyleSafe}
+        mouseSteerEnabled={mouseSteerEnabled}
         controlMode={controlMode}
         cameraMode={cameraMode}
         speedMultiplier={speedMultiplier}
         originCoords={originCoords}
-        liveGpsCoords={liveGpsCoords}
+        liveGpsCoords={null}
         steerInputRef={steerInputRef}
         climbInputRef={climbInputRef}
         boostRef={boostRef}
+        cannonFireRef={cannonFireRef}
+        hoverRef={hoverRef}
         resetSignal={resetSignal}
         orbitalStrikeSignal={orbitalStrikeSignal}
         groundAttackSignal={groundAttackSignal}
         asatFireSignal={asatFireSignal}
+        rollSignal={rollSignal}
+        bombDropSignal={bombDropSignal}
+        callEscortSignal={callEscortSignal}
+        clearWaypointSignal={clearWaypointSignal}
         onTelemetry={setTelemetry}
         onBeaconCaptured={handleBeaconCaptured}
         onLevelUp={handleLevelUp}
+        onTierDowngrade={handleTierDowngrade}
+        onBaseRepaired={handleBaseRepaired}
+        onNavalDestroyed={handleNavalDestroyed}
+        onEscortRefuel={handleEscortRefuel}
+        onJoystickVisual={setJoystickVisual}
         onSamHit={handleSamHit}
         onSamSuppressed={handleSamSuppressed}
         onDebrisHit={handleDebrisHit}
         onStarlinkDestroyed={handleStarlinkDestroyed}
+        onRescuePickup={handleRescuePickup}
+        onRescueComplete={handleRescueComplete}
+        onSupplyCollected={handleSupplyCollected}
+        onFriendlyFireWarning={handleFriendlyFireWarning}
         onMissionComplete={handleMissionComplete}
         onWasted={handleWasted}
       />
 
-      {/* Collapsible Multiplayer War Room Chat, Headset Mic & Optional Cam Sidebar */}
-      <CommsSidebar
-        open={commsOpen}
-        onToggleOpen={() => setCommsOpen((prev) => !prev)}
-        unreadCount={unreadChatCount}
-        playMode={playMode}
-        onPlayModeChange={setPlayMode}
-        aiRadioEnabled={aiRadioEnabled}
-        onToggleAiRadio={() => {
-          setAiRadioEnabled((prev) => !prev);
-          setAiRadioNote(null);
-        }}
-        aiRadioNote={aiRadioNote}
-        connectionState={connectionState}
-        selfId={selfId}
-        roomId={roomId}
-        onRoomChange={setRoomId}
-        roomSummaries={roomSummaries}
-        factionId={factionId}
-        role={squadRole}
-        onRoleChange={setSquadRole}
-        players={roomPlayers}
-        messages={chatMessages}
-        onSendChat={sendChatMessage}
-        onVoiceStateChange={sendVoiceState}
-        onSendRtcSignal={sendRtcSignal}
-        rtcSignalQueue={rtcSignalQueue}
-        onShiftRtcSignal={shiftRtcSignal}
-      />
+      {/* Mouse Flight Center Aim Crosshair */}
+      {status === 'playing' && mouseSteerEnabled && cameraMode === 'follow' && !cleanViewMode && (
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+          <div className="relative h-7 w-7 opacity-45">
+            <span className="absolute left-1/2 top-0 h-2 w-px -translate-x-1/2 bg-cyan-300" />
+            <span className="absolute left-1/2 bottom-0 h-2 w-px -translate-x-1/2 bg-cyan-300" />
+            <span className="absolute top-1/2 left-0 h-px w-2 -translate-y-1/2 bg-cyan-300" />
+            <span className="absolute top-1/2 right-0 h-px w-2 -translate-y-1/2 bg-cyan-300" />
+          </div>
+        </div>
+      )}
 
       {/* Screen-space Near-Space ASAT Target Bracket */}
       {status === 'playing' && telemetry?.asatBracket?.visible && (
@@ -1020,333 +748,510 @@ export default function App() {
             <span className="absolute bottom-0 left-0 h-3 w-3 border-b-2 border-l-2 border-amber-400" />
             <span className="absolute bottom-0 right-0 h-3 w-3 border-b-2 border-r-2 border-amber-400" />
           </div>
-          <div className="mt-1 text-center font-mono text-[10px] font-bold tracking-wider text-amber-300 bg-[#050912]/80 px-1.5 py-0.5 rounded whitespace-nowrap">
-            ASAT LOCK · F
+          <div className="mt-1 text-center font-mono text-[10px] font-bold text-amber-300 bg-[#050912]/90 px-1.5 py-0.5 rounded whitespace-nowrap">
+            ASAT · F
           </div>
         </div>
       )}
 
-      {/* Top HUD Bar — adapts cleanly from 5-inch phones to 100-inch displays */}
-      <header className="pointer-events-none absolute top-2 left-2 right-2 sm:top-4 sm:left-4 sm:right-4 2xl:top-6 2xl:left-6 2xl:right-6 z-10 flex flex-wrap items-start justify-between gap-2 sm:gap-4">
-        {/* Top-Left Faction + Aircraft + Altitude + Fuel + Telemetry */}
-        <div className="pointer-events-auto rounded-xl border border-slate-800 bg-[#080E1A]/94 px-3 py-2 sm:px-4 sm:py-3 2xl:px-5 2xl:py-3.5 shadow-lg max-w-full">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <FactionFlag faction={factionId} className="w-6 h-4 sm:w-7 sm:h-4.5 border border-slate-600/80" />
-            <div className="flex flex-wrap items-baseline gap-2 sm:gap-2.5">
-              <h1 className="font-display text-sm sm:text-lg 2xl:text-xl font-bold tracking-tight text-white whitespace-nowrap">
-                {telemetry?.activeAircraftName ?? activeFaction.level1Jet}
-              </h1>
-              <span className="text-[11px] sm:text-xs font-mono font-semibold text-cyan-300">
-                LVL {telemetry?.jetLevel ?? 1}
-              </span>
-              <span className="hidden sm:inline text-xs font-mono text-emerald-300">
-                {SQUAD_ROLES[squadRole].shortName}
-              </span>
-              <span className={`hidden sm:inline text-[11px] font-mono font-semibold ${BADGES[cosmetics.activeBadgeId].accentClass.split(' ')[0]}`}>
-                {BADGES[cosmetics.activeBadgeId].shortLabel}
-              </span>
-              <span className="hidden md:inline text-xs 2xl:text-sm text-slate-400">
-                {playMode === 'solo' ? 'SOLO' : 'WAR ROOM'} · {activeMission.shortLabel} · {telemetry ? telemetry.territory : 'Earth Sphere'}
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-1 sm:mt-1.5 flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 text-[11px] sm:text-xs 2xl:text-sm font-mono tabular-nums text-slate-300">
-            <span className="hidden md:inline">
-              {telemetry
-                ? `${formatCoord(telemetry.lat, 'N', 'S')} ${formatCoord(telemetry.lng, 'E', 'W')}`
-                : `${formatCoord(originCoords.lat, 'N', 'S')} ${formatCoord(originCoords.lng, 'E', 'W')}`}
-            </span>
-            <span className="hidden md:inline text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span
-              className={
-                telemetry?.altitudeBand === 'NEAR-SPACE'
-                  ? 'text-amber-300 font-semibold'
-                  : telemetry?.altitudeBand === 'STRATOSPHERE'
-                  ? 'text-cyan-300 font-semibold'
-                  : 'text-slate-200'
-              }
+      {/* Air Traffic Callsigns */}
+      {status === 'playing' &&
+        !cleanViewMode &&
+        telemetry?.airTrafficLabels?.map((label) => (
+          <div
+            key={label.id}
+            className="pointer-events-none fixed z-10 -translate-x-1/2 -translate-y-full pb-2"
+            style={{ left: `${label.xPct}%`, top: `${label.yPct}%` }}
+          >
+            <div
+              className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                label.isRare
+                  ? 'border-amber-400/75 bg-[#080E1A]/90 text-amber-300'
+                  : 'border-cyan-400/45 bg-[#080E1A]/85 text-cyan-200'
+              }`}
             >
-              {telemetry?.altitudeBand ?? 'LOW ALT'} {telemetry?.altitudeKm ?? 10} km
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span>
-              <span className="hidden sm:inline">Influence </span>
-              <strong className="text-amber-400 font-semibold">{telemetry?.score ?? 0}</strong>
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span>
-              Obj{' '}
-              <strong className="text-emerald-400 font-semibold">
-                {telemetry?.beaconsCollected ?? 0}/{currentGoalCount}
-              </strong>
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span>
-              Wing{' '}
-              <strong className="text-sky-300 font-semibold">{telemetry?.bombersInLine ?? 0}</strong>
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Shield className="h-3.5 w-3.5 text-cyan-400" />
-              <span>
-                <strong
-                  className={
-                    (telemetry?.integrity ?? 5) <= 1 ? 'text-rose-400 font-semibold' : 'text-cyan-300 font-semibold'
-                  }
-                >
-                  {telemetry?.integrity ?? 5}/{telemetry?.maxIntegrity ?? 5}
-                </strong>
-              </span>
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              /
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Fuel
-                className={`h-3.5 w-3.5 ${
-                  telemetry?.isGliding
-                    ? 'text-rose-400'
-                    : telemetry?.isLowFuel
-                    ? 'text-amber-400'
-                    : 'text-emerald-400'
-                }`}
-              />
-              <span className="w-10 sm:w-14 h-1.5 rounded-full bg-slate-800 overflow-hidden inline-block">
-                <span
-                  className={`block h-full transition-all duration-150 ${
-                    telemetry?.isGliding
-                      ? 'bg-rose-500'
-                      : telemetry?.isLowFuel
-                      ? 'bg-amber-400'
-                      : 'bg-emerald-400'
-                  }`}
-                  style={{ width: `${fuelPct}%` }}
-                />
-              </span>
-              <strong
-                className={
-                  telemetry?.isGliding
-                    ? 'text-rose-400 font-semibold'
-                    : telemetry?.isLowFuel
-                    ? 'text-amber-300 font-semibold'
-                    : 'text-emerald-300 font-semibold'
-                }
-              >
-                {telemetry?.isGliding ? 'GLIDE' : `${fuelPct}%`}
-              </strong>
-            </span>
+              {label.callsign}
+            </div>
+          </div>
+        ))}
+
+      {/* Top Header: Idle Craft Identity OR Arcade Flight Dashboard */}
+      {status === 'idle' ? (
+        <header className="pointer-events-none absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-10 flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-white/12 bg-[#070C18]/92 px-3.5 py-2 shadow-xl">
+            <FactionFlag faction={factionId} className="w-7 h-4.5 border border-white/25 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+                {defaultCraftTitle}
+              </div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300">
+                {activeCraftCategory} · {activeFaction.shortName}
+                {careerStats.bestScore > 0 ? ` · BEST ${careerStats.bestScore.toLocaleString()}` : ''}
+              </div>
+            </div>
           </div>
 
-          {/* Extra Desktop / Large-Screen Tactical Telemetry */}
-          <div className="hidden lg:flex mt-1.5 items-center gap-3 text-[11px] 2xl:text-xs font-mono tabular-nums text-slate-400 border-t border-slate-800/80 pt-1.5">
-            <span>
-              Airspeed{' '}
-              <strong className="text-slate-200">{(telemetry?.speedKmh ?? 950).toLocaleString()} km/h</strong>
-            </span>
-            <span className="text-slate-700" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              Pitch{' '}
-              <strong className="text-slate-200">
-                {(telemetry?.pitchDeg ?? 0) > 0 ? `+${telemetry?.pitchDeg}` : (telemetry?.pitchDeg ?? 0)}°
-              </strong>
-            </span>
-            <span className="text-slate-700" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              Ordnance{' '}
-              <strong className="text-cyan-300">
-                {telemetry?.ordnanceType === 'bomb' ? 'Internal Bay Bomb' : 'Wing Pylon AGM'}
-              </strong>
-            </span>
-            <span className="text-slate-700" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              Envelope{' '}
-              <strong className="text-slate-200">{telemetry?.groundStrikeRangeKm ?? 1250} km</strong>
-              {(telemetry?.escortBonusSec ?? 0) > 0 && (
-                <span className="text-sky-300"> (+{telemetry?.escortBonusSec}s Wing)</span>
-              )}
-            </span>
-            {telemetry?.groundTargetCity && (
-              <>
-                <span className="text-slate-700" aria-hidden="true">
-                  ·
-                </span>
-                <span className="text-amber-300 font-semibold">
-                  SAM Lock: {telemetry.groundTargetCity}
-                </span>
-              </>
-            )}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={cycleLightingMode}
+              aria-label="Lighting"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/12 bg-[#070C18]/92 px-3 text-xs font-semibold text-amber-300 hover:border-amber-400/60"
+            >
+              <TimeIcon className="h-4 w-4" />
+              <span className="capitalize">{timeOfDayMode}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSoundboardOpen((v) => !v)}
+              aria-label="Audio and Soundboard"
+              className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
+                soundboardOpen
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                  : 'border-white/12 bg-[#070C18]/92 text-slate-200 hover:border-cyan-400/50'
+              }`}
+            >
+              <Sliders className="h-4 w-4" />
+              <span className="hidden sm:inline">Audio</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Unmute' : 'Mute'}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/12 bg-[#070C18]/92 text-slate-300 hover:text-white"
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
           </div>
-
-          {/* Command Radio Feed (visible on tablets/desktop/large displays without blocking center globe) */}
-          {status === 'playing' && (
-            <div className="hidden md:flex mt-1.5 items-center gap-2 text-[11px] 2xl:text-xs text-slate-300 border-t border-slate-800/60 pt-1.5 max-w-[540px] truncate">
-              <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-              <span className="truncate">{commanderCallout}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Top-Right Starlink Laser Target + Ground / ASAT / Fuel / SAM Warnings */}
-        <div className="flex flex-col items-end gap-1.5 sm:gap-2">
-          <div className="pointer-events-auto rounded-xl border border-slate-800 bg-[#080E1A]/94 px-3 py-2 sm:px-4 sm:py-3 2xl:px-5 2xl:py-3.5 text-right shadow-lg">
-            <div className="flex items-center justify-end gap-2 text-[11px] sm:text-xs 2xl:text-sm text-slate-400">
-              <Satellite className="hidden sm:inline h-3.5 w-3.5 text-cyan-400" />
-              <span className="hidden sm:inline text-cyan-300 font-medium">Starlink Laser</span>
-              <span className="hidden sm:inline text-slate-600" aria-hidden="true">
-                ·
-              </span>
-              <Droplets className="h-3.5 w-3.5 text-emerald-400" />
-              <span>
-                <span className="hidden sm:inline">{activeFaction.resourceName}: </span>
-                <strong className="text-slate-100 font-medium">
-                  {telemetry ? `${telemetry.target.name}, ${telemetry.target.country}` : 'Scanning...'}
-                </strong>
-              </span>
-            </div>
-
-            <div className="mt-1 sm:mt-1.5 flex flex-wrap items-center justify-end gap-2 sm:gap-3 text-[11px] sm:text-xs 2xl:text-sm font-mono tabular-nums text-slate-300">
-              <span className="inline-flex items-center gap-1">
-                <Compass className="h-3.5 w-3.5 text-amber-400" />
-                {telemetry ? `${telemetry.targetDistanceKm.toLocaleString()} km` : '— km'}
-                {telemetry
-                  ? ` · ${telemetry.targetBearingDeg}° ${compassLabel(telemetry.targetBearingDeg)}`
-                  : ''}
-              </span>
-              {telemetry && telemetry.altitudeKm > 32 && (
-                <span className="text-amber-300 font-sans font-medium">
-                  Dive (Z) &lt;32 km
-                </span>
-              )}
-              <span className="hidden xl:inline text-slate-600" aria-hidden="true">
-                ·
-              </span>
-              <span className={`hidden xl:inline ${gpsStatus === 'locked' ? 'text-cyan-300' : 'text-slate-400'}`}>
-                {gpsStatus === 'locked'
-                  ? `GPS ${gpsAccuracyM ? `±${gpsAccuracyM}m` : 'Locked'}`
-                  : gpsMessage}
-              </span>
-              {status === 'playing' && (
-                <div className="hidden sm:flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={triggerGroundAttack}
-                    disabled={!groundReady}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      groundReady
-                        ? 'border-amber-400/70 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                        : 'border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
-                    }`}
-                  >
-                    <Target className="h-3 w-3" />
-                    <span>
-                      {(telemetry?.groundAttackCooldownSec ?? 0) > 0
-                        ? `${ordnanceShort} ${telemetry?.groundAttackCooldownSec}s`
-                        : telemetry?.groundTargetCity
-                        ? `${ordnanceShort} (G)`
-                        : 'In Range (G)'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={triggerOrbitalStrike}
-                    disabled={!strikeReady}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      strikeReady
-                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                        : 'border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
-                    }`}
-                  >
-                    <Zap className="h-3 w-3" />
-                    <span>
-                      {strikeReady
-                        ? 'Strike (E)'
-                        : `Starlink ${telemetry?.strikeCooldownSec ?? 0}s`}
-                    </span>
-                  </button>
-
-                  {activeFaction.canShootStarlink && (
-                    <button
-                      type="button"
-                      onClick={triggerAsatFire}
-                      disabled={!asatReady}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                        asatReady
-                          ? 'border-rose-400/80 bg-rose-500/25 text-rose-100 hover:bg-rose-500/40'
-                          : 'border-slate-700 bg-slate-900 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      <Flame className="h-3 w-3" />
-                      <span>
-                        {telemetry?.starlinkLocked
-                          ? (telemetry.asatCooldownSec > 0
-                              ? `ASAT ${telemetry.asatCooldownSec}s`
-                              : 'ASAT (F)')
-                          : '45+ km ASAT'}
-                      </span>
-                    </button>
-                  )}
+        </header>
+      ) : (
+        <header className="pointer-events-none absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-10 flex flex-wrap items-start justify-between gap-2">
+          {/* Top-Left Minimalist Powerful Arcade Dashboard */}
+          <div className="pointer-events-auto flex flex-col gap-2 rounded-xl border border-white/12 bg-[#070C18]/92 px-3.5 py-2.5 shadow-2xl min-w-[270px] sm:min-w-[330px]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FactionFlag faction={factionId} className="w-6 h-4 border border-white/25 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+                    {activeCraftName}
+                  </div>
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300">
+                    {activeCraftCategory} · {activeFaction.shortName}
+                    {hoverActive ? ' · HOVER' : ''}
+                  </div>
                 </div>
-              )}
+              </div>
+
+              <div className="text-right font-mono tabular-nums shrink-0">
+                <div className="text-[9px] uppercase tracking-widest text-slate-400">SCORE</div>
+                <div className="text-sm font-extrabold text-amber-300">
+                  {(telemetry?.score ?? 0).toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            {/* Crisp High-Contrast Arcade Telemetry Bars */}
+            <div className="grid grid-cols-4 gap-2 text-[10px] font-mono tabular-nums">
+              <div>
+                <div className="flex justify-between text-slate-300 mb-0.5">
+                  <span>ALT</span>
+                  <strong className={telemetry?.radarClear ? 'text-emerald-300' : 'text-white'}>
+                    {telemetry?.altitudeKm ?? 10}k
+                  </strong>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-full bg-cyan-400 transition-all duration-150" style={{ width: `${altPct}%` }} />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex justify-between text-slate-300 mb-0.5">
+                  <span>SPD</span>
+                  <strong className="text-sky-200">{telemetry?.speedKmh ?? 950}</strong>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${spdPct}%` }} />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex justify-between text-slate-300 mb-0.5">
+                  <span>FUEL</span>
+                  <strong
+                    className={
+                      telemetry?.escortRefueling
+                        ? 'text-emerald-300'
+                        : telemetry?.isGliding
+                        ? 'text-rose-400'
+                        : telemetry?.isLowFuel
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                    }
+                  >
+                    {fuelPct}%
+                  </strong>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-150 ${
+                      telemetry?.isGliding
+                        ? 'bg-rose-500'
+                        : telemetry?.isLowFuel
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${Math.max(0, Math.min(100, fuelPct))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex justify-between text-slate-300 mb-0.5">
+                  <span>ARMOR</span>
+                  <strong className={integrity <= 2 ? 'text-rose-400' : 'text-cyan-200'}>
+                    {integrity}/{maxIntegrity}
+                  </strong>
+                </div>
+                <div className="grid grid-cols-8 gap-0.5 pt-0.5">
+                  {Array.from({ length: maxIntegrity }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1 rounded-xs ${
+                        idx < integrity
+                          ? integrity <= 2
+                            ? 'bg-rose-500'
+                            : 'bg-cyan-400'
+                          : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
-          {telemetry?.isGliding && (
-            <div className="pointer-events-none flex items-center gap-2 rounded-lg border border-rose-500/80 bg-rose-950/95 px-3 py-1.5 text-xs font-semibold text-rose-200 shadow-lg">
-              <Fuel className="h-3.5 w-3.5 text-rose-400" />
-              <span>FUEL EXHAUSTED · GLIDING DESCENT — CAPTURE NEXT OBJECTIVE</span>
+          {/* Top-Right Compact Target Bearing + Action Bar + Prominent Pause */}
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 rounded-xl border border-white/12 bg-[#070C18]/92 px-3 py-2 shadow-2xl">
+              <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums pr-1">
+                <Compass
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    telemetry?.hintBeamMode === 'refuel' ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                />
+                <span className="font-sans font-semibold text-white truncate max-w-[125px] sm:max-w-[180px]">
+                  {telemetry?.hintBeamMode === 'refuel'
+                    ? `Refuel: ${telemetry?.nearestBaseName ?? 'Oil Field'}`
+                    : telemetry?.target.name ?? 'Target'}
+                </span>
+                <span className="text-slate-300">
+                  {telemetry ? `${telemetry.targetDistanceKm.toLocaleString()}km` : '—'}
+                </span>
+                {telemetry && (
+                  <span className="hidden sm:inline text-cyan-300">
+                    {compassLabel(telemetry.targetBearingDeg)}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCallEscortSignal((n) => n + 1);
+                  showBanner('ESCORT & TANKER INBOUND', 'oil');
+                }}
+                title="Call Friendly Escort & Refuel Tanker (T)"
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                  telemetry?.escortActive
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/15 bg-slate-900/80 text-slate-200 hover:border-emerald-400/60'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Escort (T)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMouseSteerEnabled((v) => !v)}
+                title="Toggle Mouse Flight Control (M)"
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                  mouseSteerEnabled
+                    ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                    : 'border-white/15 bg-slate-900/80 text-slate-300'
+                }`}
+              >
+                <MousePointer2 className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Mouse (M)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFreestyleSafe((v) => !v);
+                  if (graceSecLeft > 0) setGraceSecLeft(0);
+                }}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                  freestyleSafe || graceSecLeft > 0
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/15 bg-slate-900/80 text-slate-300'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>
+                  {freestyleSafe ? 'Safe' : graceSecLeft > 0 ? `${graceSecLeft}s` : 'Safe'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={cycleLightingMode}
+                aria-label="Cycle Lighting"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-slate-900/80 text-amber-300 hover:border-amber-400"
+              >
+                <TimeIcon className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCameraMode((m) => (m === 'follow' ? 'orbit' : 'follow'))}
+                aria-label="Camera Mode"
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+                  cameraMode === 'orbit'
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                    : 'border-white/15 bg-slate-900/80 text-slate-300'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSoundboardOpen((v) => !v)}
+                aria-label="Audio and Soundboard"
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+                  soundboardOpen
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                    : 'border-white/15 bg-slate-900/80 text-slate-300 hover:text-white'
+                }`}
+              >
+                <Sliders className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCleanViewMode((v) => !v)}
+                aria-label="Clean View"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-slate-900/80 text-slate-300 hover:text-white"
+              >
+                {cleanViewMode ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              </button>
+
+              {status === 'playing' && (
+                <button
+                  type="button"
+                  onClick={() => setStatus('paused')}
+                  aria-label="Pause Game"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/75 bg-amber-500/20 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/35"
+                >
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <span>Pause</span>
+                </button>
+              )}
+            </div>
+
+            {/* Single Priority Alert */}
+            {telemetry?.samLockCity ? (
+              <div className="pointer-events-none flex items-center gap-1.5 rounded-lg border border-rose-500/70 bg-rose-950/95 px-2.5 py-1 text-xs font-semibold text-rose-200 shadow-lg">
+                <AlertTriangle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                <span>SAM Lock: {telemetry.samLockCity} · Roll (R)</span>
+              </div>
+            ) : telemetry?.escortRefueling ? (
+              <div className="pointer-events-none flex items-center gap-1.5 rounded-lg border border-emerald-400/80 bg-emerald-950/95 px-2.5 py-1 text-xs font-semibold text-emerald-200 shadow-lg">
+                <Fuel className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                <span>Tanker Refueling · Escort → {telemetry.escortBaseName ?? 'Allied Hub'}</span>
+              </div>
+            ) : telemetry?.carryingRescue ? (
+              <div className="pointer-events-none flex items-center gap-1.5 rounded-lg border border-emerald-400/75 bg-emerald-950/95 px-2.5 py-1 text-xs font-semibold text-emerald-200 shadow-lg">
+                <LifeBuoy className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                <span>Rescue Aboard → {telemetry.nearestBaseName ?? 'Hub'}</span>
+              </div>
+            ) : telemetry?.isLowFuel ? (
+              <div className="pointer-events-none flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-amber-950/95 px-2.5 py-1 text-xs font-semibold text-amber-200 shadow-lg">
+                <Fuel className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <span>Low Fuel · Escort Inbound</span>
+              </div>
+            ) : telemetry?.starlinkLocked && telemetry.canShootStarlink ? (
+              <div className="pointer-events-none flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-amber-950/95 px-2.5 py-1 text-xs font-semibold text-amber-200 shadow-lg">
+                <Satellite className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <span>Satellite Locked · F</span>
+              </div>
+            ) : null}
+          </div>
+        </header>
+      )}
+
+      {/* Slim Corner Launch Bar on Idle with Clear Craft Thumbnails & Exact Names */}
+      {status === 'idle' && (
+        <div className="pointer-events-auto fixed bottom-3 left-3 right-3 sm:right-auto sm:bottom-5 sm:left-5 sm:w-[460px] z-20 rounded-2xl border border-white/12 bg-[#070C18]/92 p-3 shadow-2xl space-y-2.5">
+          {/* Row 1: Direct Visual Flag Selector */}
+          <div className="grid grid-cols-6 gap-1.5">
+            {FACTION_LIST.map((f) => {
+              const active = f.id === factionId;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => handleFactionChange(f.id)}
+                  title={f.name}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-1.5 transition-all ${
+                    active
+                      ? 'border-cyan-400 bg-cyan-500/20 ring-1 ring-cyan-400/40'
+                      : 'border-white/10 bg-[#0D1526]/90 hover:border-white/30'
+                  }`}
+                >
+                  <FactionFlag faction={f.id} className="w-7 h-4.5 border border-white/20" />
+                  <span className="text-[10px] font-bold text-slate-200">{f.shortName}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 2: 4 Studio Craft Cards with Exact Model Names */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {craftCards.map((card) => {
+              const selected = craftType === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => setCraftType(card.id)}
+                  className={`group overflow-hidden rounded-xl border text-left transition-all ${
+                    selected
+                      ? 'border-cyan-400 bg-cyan-500/18 ring-1 ring-cyan-400/45'
+                      : 'border-white/10 bg-[#0D1526]/90 hover:border-white/30'
+                  }`}
+                >
+                  <div className="aspect-[16/9] w-full overflow-hidden bg-slate-950">
+                    <img
+                      src={card.img}
+                      alt={card.modelName}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="px-2 py-1.5">
+                    <div className="text-[9px] font-mono uppercase tracking-wider text-cyan-300">
+                      {card.category}
+                    </div>
+                    <div className="text-[11px] font-bold text-white truncate">
+                      {card.modelName}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {craftType === 'airliner' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAirlinerBrand('boeing')}
+                className={`h-8 rounded-lg border text-xs font-semibold ${
+                  airlinerBrand === 'boeing'
+                    ? 'border-sky-400 bg-sky-500/25 text-white'
+                    : 'border-white/10 bg-[#0D1526] text-slate-400'
+                }`}
+              >
+                <Plane className="inline h-3.5 w-3.5 mr-1" />
+                Boeing 787-9
+              </button>
+              <button
+                type="button"
+                onClick={() => setAirlinerBrand('airbus')}
+                className={`h-8 rounded-lg border text-xs font-semibold ${
+                  airlinerBrand === 'airbus'
+                    ? 'border-cyan-400 bg-cyan-500/25 text-white'
+                    : 'border-white/10 bg-[#0D1526] text-slate-400'
+                }`}
+              >
+                <Plane className="inline h-3.5 w-3.5 mr-1" />
+                Airbus A350-900
+              </button>
             </div>
           )}
 
-          {telemetry?.isLowFuel && !telemetry?.isGliding && (
-            <div className="pointer-events-none flex items-center gap-2 rounded-lg border border-amber-400/70 bg-amber-950/95 px-3 py-1.5 text-xs font-semibold text-amber-200 shadow-lg">
-              <Fuel className="h-3.5 w-3.5 text-amber-400" />
-              <span>LOW FUEL ({fuelPct}%) · REFUEL AT ALLIED HUB</span>
-            </div>
-          )}
+          {/* Row 3: Theater + Safe + Launch */}
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Theater"
+              value={missionId}
+              onChange={(e) => handleMissionChange(e.target.value as MissionId)}
+              className="min-w-0 flex-1 h-10 rounded-xl border border-white/10 bg-[#0D1526] px-2.5 text-xs font-medium text-emerald-300 focus:border-emerald-400 focus:outline-none"
+            >
+              {MISSION_LIST.filter((m) => m.id !== 'custom').map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
 
-          {telemetry?.starlinkLocked && telemetry.canShootStarlink && (
-            <div className="pointer-events-none flex items-center gap-2 rounded-lg border border-amber-400/70 bg-amber-950/95 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-lg">
-              <Satellite className="h-3.5 w-3.5 text-amber-400" />
-              <span>Starlink Satellite Locked in Near-Space · Press F to Fire ASAT</span>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setFreestyleSafe((v) => !v)}
+              className={`inline-flex h-10 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold whitespace-nowrap ${
+                freestyleSafe
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/12 bg-[#0D1526] text-slate-300'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Safe</span>
+            </button>
 
-          {telemetry?.samLockCity && (
-            <div className="pointer-events-none flex items-center gap-2 rounded-lg border border-rose-500/70 bg-rose-950/95 px-3.5 py-1.5 text-xs font-semibold text-rose-200 shadow-lg">
-              <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
-              <span>
-                {telemetry.samSystemName} Lock: {telemetry.samLockCity}
-                {telemetry.activeMissiles > 0
-                  ? ` · ${telemetry.activeMissiles} Incoming Missile${telemetry.activeMissiles > 1 ? 's' : ''} (Climb 55+ km or Boost)`
-                  : ''}
-              </span>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={handleLaunchOrResume}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Fly</span>
+            </button>
+          </div>
         </div>
-      </header>
+      )}
 
-      {/* Toast Alert Banner */}
+      {/* Virtual Dual-Finger / Swipe Gesture Joystick Feedback (No Button Clutter) */}
+      {status === 'playing' && joystickVisual?.active && (
+        <div
+          className="pointer-events-none fixed z-20 -translate-x-1/2 -translate-y-1/2"
+          style={{ left: `${joystickVisual.originX}px`, top: `${joystickVisual.originY}px` }}
+        >
+          <div
+            className={`relative h-28 w-28 rounded-full border-2 ${
+              joystickVisual.boost
+                ? 'border-amber-400/80 bg-amber-500/12'
+                : 'border-cyan-400/60 bg-cyan-500/10'
+            }`}
+          >
+            <span
+              className={`absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border ${
+                joystickVisual.boost
+                  ? 'border-amber-300 bg-amber-400/70'
+                  : 'border-cyan-200 bg-cyan-400/65'
+              }`}
+              style={{
+                transform: `translate(calc(-50% + ${joystickVisual.dx}px), calc(-50% + ${joystickVisual.dy}px))`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Brief Toast Alert */}
       {alertBanner && (
         <div
-          className={`pointer-events-none absolute top-28 left-1/2 z-20 -translate-x-1/2 rounded-lg border px-4 py-2 text-sm font-medium shadow-lg whitespace-nowrap ${
+          className={`pointer-events-none fixed top-24 left-1/2 z-20 -translate-x-1/2 rounded-lg border px-3.5 py-1 text-xs font-semibold shadow-lg whitespace-nowrap ${
             alertBanner.tone === 'sam'
               ? 'border-rose-500/70 bg-rose-950/95 text-rose-200'
               : alertBanner.tone === 'levelup'
@@ -1362,737 +1267,188 @@ export default function App() {
         </div>
       )}
 
-      {/* Tactical Corner RWR Radar Scope */}
-      {(status === 'playing' || status === 'paused') && (
-        <div className="fixed bottom-24 left-2 sm:left-4 z-10 md:bottom-24 2xl:bottom-28 2xl:left-6">
+      {/* Corner RWR Radar Scope */}
+      {(status === 'playing' || status === 'paused') && !cleanViewMode && (
+        <div className="pointer-events-none fixed bottom-3 left-3 sm:bottom-5 sm:left-5 z-10">
           <RwrRadar radar={telemetry?.radar} samLockActive={Boolean(telemetry?.samLockCity)} />
         </div>
       )}
 
-      {/* Ergonomic Corner Thumb Controls during active flight */}
-      {status === 'playing' && (
-        <div className="pointer-events-none fixed bottom-24 right-2 sm:right-4 z-10 flex flex-col items-end gap-2 md:bottom-24 2xl:bottom-28 2xl:right-6">
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {controlMode === 'gps' && (
-              <button
-                type="button"
-                onClick={handleSimulateGpsStep}
-                className="pointer-events-auto flex h-11 items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-[#0B1220]/92 px-3 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-950/70 whitespace-nowrap shrink-0"
-              >
-                <Navigation className="h-3.5 w-3.5" />
-                <span>Shift GPS</span>
-              </button>
-            )}
+      {/* Audio, Soundtrack & Interactive Soundboard Drawer */}
+      {soundboardOpen && (
+        <div className="pointer-events-auto fixed top-20 right-3 sm:right-5 z-30 w-[320px] sm:w-[360px] rounded-2xl border border-white/15 bg-[#070C18]/96 p-4 shadow-2xl space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Headphones className="h-4 w-4 text-cyan-400" />
+              <h3 className="font-display text-sm font-bold text-white">Soundtrack & Soundboard</h3>
+            </div>
             <button
               type="button"
-              aria-label="Climb Altitude"
-              onPointerDown={() => {
-                climbInputRef.current = 1;
-              }}
-              onPointerUp={() => {
-                climbInputRef.current = 0;
-              }}
-              onPointerLeave={() => {
-                climbInputRef.current = 0;
-              }}
-              onPointerCancel={() => {
-                climbInputRef.current = 0;
-              }}
-              className="pointer-events-auto flex h-11 items-center gap-1 rounded-xl border border-sky-500/45 bg-[#0B1220]/92 px-3 text-xs font-semibold text-sky-200 transition-colors hover:border-sky-400 active:bg-sky-950/60 whitespace-nowrap shrink-0"
+              onClick={() => setSoundboardOpen(false)}
+              aria-label="Close Soundboard"
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
             >
-              <ArrowUp className="h-3.5 w-3.5" />
-              <span>Climb</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Dive Altitude"
-              onPointerDown={() => {
-                climbInputRef.current = -1;
-              }}
-              onPointerUp={() => {
-                climbInputRef.current = 0;
-              }}
-              onPointerLeave={() => {
-                climbInputRef.current = 0;
-              }}
-              onPointerCancel={() => {
-                climbInputRef.current = 0;
-              }}
-              className="pointer-events-auto flex h-11 items-center gap-1 rounded-xl border border-sky-500/45 bg-[#0B1220]/92 px-3 text-xs font-semibold text-sky-200 transition-colors hover:border-sky-400 active:bg-sky-950/60 whitespace-nowrap shrink-0"
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              <span>Dive</span>
-            </button>
-            <button
-              type="button"
-              onClick={triggerGroundAttack}
-              disabled={!groundReady}
-              className={`pointer-events-auto flex h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                groundReady
-                  ? 'border-amber-400/70 bg-amber-950/90 text-amber-200 hover:bg-amber-900'
-                  : 'border-slate-800 bg-[#0B1220]/80 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              <Target className="h-3.5 w-3.5" />
-              <span>
-                {(telemetry?.groundAttackCooldownSec ?? 0) > 0
-                  ? `${telemetry?.groundAttackCooldownSec}s`
-                  : `${ordnanceShort} (G)`}
-              </span>
-            </button>
-            {activeFaction.canShootStarlink && (
-              <button
-                type="button"
-                onClick={triggerAsatFire}
-                disabled={!asatReady}
-                className={`pointer-events-auto flex h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  asatReady
-                    ? 'border-rose-400/80 bg-rose-950/90 text-rose-200 hover:bg-rose-900'
-                    : 'border-slate-800 bg-[#0B1220]/80 text-slate-500 cursor-not-allowed'
-                }`}
-              >
-                <Flame className="h-3.5 w-3.5" />
-                <span>{asatReady ? 'ASAT (F)' : '45+km'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={triggerOrbitalStrike}
-              disabled={!strikeReady}
-              className={`pointer-events-auto flex h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                strikeReady
-                  ? 'border-cyan-500/50 bg-[#0B1220]/92 text-cyan-300 hover:border-cyan-400'
-                  : 'border-slate-800 bg-[#0B1220]/80 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5" />
-              <span>{strikeReady ? 'Strike (E)' : `${telemetry?.strikeCooldownSec ?? 0}s`}</span>
+              <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex items-center justify-end gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
-              aria-label="Bank Left"
-              onPointerDown={() => {
-                steerInputRef.current = -1;
-              }}
-              onPointerUp={() => {
-                steerInputRef.current = 0;
-              }}
-              onPointerLeave={() => {
-                steerInputRef.current = 0;
-              }}
-              onPointerCancel={() => {
-                steerInputRef.current = 0;
-              }}
-              className="pointer-events-auto flex h-11 min-w-[70px] items-center justify-center rounded-xl border border-slate-700 bg-[#0B1220]/92 px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-cyan-500 hover:text-white active:bg-slate-800 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-cyan-400"
+              onClick={handleToggleMusic}
+              className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                !musicMuted && !muted
+                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/10 bg-[#0D1526] text-slate-400'
+              }`}
             >
-              ← Left
+              <Music className="h-3.5 w-3.5" />
+              <span>Music</span>
             </button>
+
             <button
               type="button"
-              aria-label="Afterburner Boost"
-              onPointerDown={() => {
-                boostRef.current = true;
-              }}
-              onPointerUp={() => {
-                boostRef.current = false;
-              }}
-              onPointerLeave={() => {
-                boostRef.current = false;
-              }}
-              onPointerCancel={() => {
-                boostRef.current = false;
-              }}
-              className="pointer-events-auto flex h-11 min-w-[74px] items-center justify-center rounded-xl border border-amber-500/45 bg-[#0B1220]/92 px-3 text-xs font-semibold text-amber-300 transition-colors hover:border-amber-400 active:bg-amber-950/60 whitespace-nowrap shrink-0"
+              onClick={handleToggleMute}
+              className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                !muted
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                  : 'border-white/10 bg-[#0D1526] text-slate-400'
+              }`}
             >
-              Boost
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              <span>SFX</span>
             </button>
+
             <button
               type="button"
-              aria-label="Bank Right"
-              onPointerDown={() => {
-                steerInputRef.current = 1;
-              }}
-              onPointerUp={() => {
-                steerInputRef.current = 0;
-              }}
-              onPointerLeave={() => {
-                steerInputRef.current = 0;
-              }}
-              onPointerCancel={() => {
-                steerInputRef.current = 0;
-              }}
-              className="pointer-events-auto flex h-11 min-w-[70px] items-center justify-center rounded-xl border border-slate-700 bg-[#0B1220]/92 px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-cyan-500 hover:text-white active:bg-slate-800 whitespace-nowrap shrink-0"
+              onClick={handleToggleHaptics}
+              className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                hapticsEnabled
+                  ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                  : 'border-white/10 bg-[#0D1526] text-slate-400'
+              }`}
             >
-              Right →
+              <Vibrate className="h-3.5 w-3.5" />
+              <span>Haptics</span>
             </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {SOUNDBOARD_PADS.map((pad) => (
+              <button
+                key={pad.id}
+                type="button"
+                onClick={() => {
+                  pad.haptic();
+                  soundEngine.playSoundboardClip(pad.id, factionId);
+                }}
+                className={`flex flex-col items-start rounded-xl border bg-[#0D1526] px-2.5 py-2 text-left transition-colors hover:bg-slate-800 ${pad.accent}`}
+              >
+                <span className="text-xs font-bold text-white">{pad.label}</span>
+                <span className="text-[10px] font-mono opacity-80">{pad.keyHint}</span>
+              </button>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Center Overlays: Idle / Paused / Mission Completed / Wasted */}
-      {(status === 'idle' ||
-        status === 'paused' ||
-        status === 'mission_complete' ||
-        status === 'wasted') && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4">
-          <div className="pointer-events-auto w-full max-w-2xl 2xl:max-w-3xl max-h-[86vh] overflow-y-auto rounded-2xl border border-slate-700/80 bg-[#080E1A]/96 p-4 sm:p-5 shadow-2xl">
-            {status === 'idle' && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                  <div className="flex items-center gap-2 text-cyan-300 font-medium">
-                    <Radio className="h-3.5 w-3.5" />
-                    <span>Operation Global Horizon · {activeMission.storyPhase}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <FactionFlag faction={factionId} className="w-7 h-4.5 border border-slate-600" />
-                    <span className="font-semibold text-slate-200">
-                      {activeFaction.commanderTitle} · {activeFaction.commanderCallsign}
-                    </span>
-                  </div>
-                </div>
-
-                <h2 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                  SkySnake: Global Command
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm leading-relaxed text-slate-300">
-                  {activeFaction.doctrineSummary}
-                </p>
-
-                {/* Optional Google Sign-In & Cloud Commander Profile */}
-                <div className="mt-3 rounded-xl border border-slate-800 bg-[#0D1526] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <UserIcon className="h-4 w-4 text-cyan-300 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-100 truncate">
-                        {cloudUser
-                          ? `${cloudUser.displayName || callsign} · Cloud Profile Active`
-                          : `Guest Pilot (${callsign})`}
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {cloudNotice ||
-                          (cloudUser
-                            ? 'Medals, career stats, and unlocked liveries sync across devices.'
-                            : 'Optional Google Sign-In saves campaign medals & liveries to cloud.')}
-                      </div>
-                    </div>
-                  </div>
-                  {cloudUser ? (
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={handleGoogleSignOut}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#080E1A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-500 whitespace-nowrap shrink-0"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>Sign Out</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={handleGoogleSignIn}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 whitespace-nowrap shrink-0"
-                    >
-                      <LogIn className="h-3.5 w-3.5" />
-                      <span>{authBusy ? 'Signing In...' : 'Sign In with Google'}</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Solo Campaign vs. Live War Room Mode Switch & Squad Role */}
-                <div className="mt-3 rounded-xl border border-cyan-500/30 bg-[#0D1526] p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 rounded-lg bg-[#080E1A] p-0.5 border border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setPlayMode('solo')}
-                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          playMode === 'solo'
-                            ? 'bg-sky-500/25 text-sky-200'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Solo Campaign
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPlayMode('multiplayer')}
-                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                          playMode === 'multiplayer'
-                            ? 'bg-emerald-500/25 text-emerald-200'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Live War Room
-                      </button>
-                    </div>
-                    <span className="text-[11px] font-mono text-emerald-300">
-                      {playMode === 'solo'
-                        ? 'Solo · +2 AI Escort Wingmen'
-                        : `${roomPlayers.length} Live in Room${
-                            roomPlayers.length < 3 ? ` · +${3 - roomPlayers.length} AI Escort` : ''
-                          }`}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1 text-[11px] text-slate-400">
-                      <span>Pilot Callsign</span>
-                      <input
-                        type="text"
-                        value={callsign}
-                        onChange={(e) => handleCallsignChange(e.target.value)}
-                        maxLength={22}
-                        placeholder="EAGLE-1"
-                        className="rounded-lg border border-slate-700 bg-[#080E1A] px-2.5 py-1.5 text-xs font-mono text-white focus:border-cyan-400 focus:outline-none"
-                      />
-                    </label>
-
-                    {playMode === 'multiplayer' ? (
-                      <label className="flex flex-col gap-1 text-[11px] text-slate-400">
-                        <span>Active War Theater Room</span>
-                        <select
-                          value={
-                            WAR_ROOM_PRESETS.some((r) => r.id === roomId) ? roomId : '__custom__'
-                          }
-                          onChange={(e) => {
-                            if (e.target.value !== '__custom__') setRoomId(e.target.value);
-                          }}
-                          className="rounded-lg border border-slate-700 bg-[#080E1A] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
-                        >
-                          {WAR_ROOM_PRESETS.map((preset) => {
-                            const summary = roomSummaries.find((s) => s.roomId === preset.id);
-                            const count = summary?.playerCount ?? 0;
-                            return (
-                              <option key={preset.id} value={preset.id}>
-                                {preset.name} ({count} online)
-                              </option>
-                            );
-                          })}
-                          {!WAR_ROOM_PRESETS.some((r) => r.id === roomId) && (
-                            <option value="__custom__">Custom: {roomId}</option>
-                          )}
-                        </select>
-                      </label>
-                    ) : (
-                      <div className="flex flex-col justify-center rounded-lg border border-slate-800 bg-[#080E1A] px-2.5 py-1.5 text-[11px] text-slate-300">
-                        <span className="font-semibold text-sky-300">Solo Flight Wing</span>
-                        <span className="text-[10px] text-slate-400">
-                          Allied AI wingmen fly formation &amp; defend airspace offline.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3 Squad Roles */}
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                    {SQUAD_ROLE_LIST.map((r) => {
-                      const active = r.id === squadRole;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setSquadRole(r.id)}
-                          className={`rounded-lg border p-2 text-left transition-colors ${
-                            active
-                              ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                              : 'border-slate-800 bg-[#080E1A] text-slate-300 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold">
-                            <span className="truncate">{r.name}</span>
-                          </div>
-                          <div className="mt-0.5 text-[10px] leading-tight text-cyan-300">
-                            {r.perkLabel}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Live Room Roster Strip (Multiplayer) or Solo Comms Deck shortcut */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px]">
-                    {playMode === 'multiplayer' ? (
-                      <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
-                        <span className="text-slate-400">Deployed:</span>
-                        {roomPlayers.slice(0, 4).map((p) => (
-                          <span
-                            key={p.id}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#080E1A] px-1.5 py-0.5 font-mono text-[10px]"
-                          >
-                            <FactionFlag faction={p.factionId} className="w-3.5 h-2.5" />
-                            <span>{p.callsign}</span>
-                          </span>
-                        ))}
-                        {roomPlayers.length > 4 && (
-                          <span className="font-mono text-[10px] text-slate-400">
-                            +{roomPlayers.length - 4} more
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-slate-400 text-[11px]">
-                        AI Commander Radio is toggleable inside Comms Deck (Off by default).
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setCommsOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20 whitespace-nowrap"
-                    >
-                      <MessageSquare className="h-3 w-3" />
-                      <span>{playMode === 'solo' ? 'Open Comms & AI Radio' : 'Open Comms & Mic'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 6-Faction Grid */}
-                <div className="mt-3.5">
-                  <div className="text-xs font-medium text-slate-400 mb-1.5">
-                    Select Command Faction (6 Global Coalitions)
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {FACTION_LIST.map((f) => {
-                      const active = f.id === factionId;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => handleFactionChange(f.id)}
-                          className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-colors ${
-                            active
-                              ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                              : 'border-slate-800 bg-[#0D1526] text-slate-300 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex w-full items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <FactionFlag faction={f.id} className="w-6 h-4 border border-slate-700" />
-                              <span className="font-semibold text-xs text-white">{f.name}</span>
-                            </div>
-                            {f.canShootStarlink && (
-                              <span className="font-mono text-[10px] font-semibold text-amber-300">
-                                ASAT
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] font-medium text-slate-200 leading-tight">
-                            {f.level1Jet} → {f.level2Jet}
-                          </div>
-                          <div className="text-[10px] text-rose-400/90 leading-tight">
-                            Enemy SAM: {f.samSystemName}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Career Record & Earned Campaign Medals Summary */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0D1526] px-3 py-2 text-xs font-mono tabular-nums">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-300">
-                    <span>
-                      Best <strong className="text-amber-400">{careerStats.bestScore.toLocaleString()}</strong>
-                    </span>
-                    <span className="text-slate-600">/</span>
-                    <span>
-                      SAMs Hit <strong className="text-cyan-300">{careerStats.totalSamsSuppressed}</strong>
-                    </span>
-                    <span className="text-slate-600">/</span>
-                    <span>
-                      Max Wing <strong className="text-sky-300">{careerStats.bestBombers}</strong>
-                    </span>
-                    <span className="text-slate-600">/</span>
-                    <span>
-                      Starlinks <strong className="text-orange-300">{careerStats.totalStarlinks}</strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-emerald-300">
-                    <Award className="h-3.5 w-3.5 text-amber-400" />
-                    <span>
-                      {MISSION_LIST.filter((m) => careerStats.completedMissions[m.id]).length}/5 Campaign Acts
-                    </span>
-                  </div>
-                </div>
-
-                {/* Milestone-Unlocked Jet Liveries, Contrails & Commander Badges */}
-                <div className="mt-3 rounded-xl border border-slate-800 bg-[#0D1526] p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                      <Palette className="h-3.5 w-3.5 text-cyan-300" />
-                      <span>Milestone Hangar Cosmetics (Equal Stats)</span>
-                    </div>
-                    <div className="flex items-center gap-1 rounded-lg bg-[#080E1A] p-0.5 border border-slate-800">
-                      {(['livery', 'contrail', 'badge'] as const).map((tab) => (
-                        <button
-                          key={tab}
-                          type="button"
-                          onClick={() => setCosmeticTab(tab)}
-                          className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${
-                            cosmeticTab === tab
-                              ? 'bg-cyan-500/20 text-cyan-200'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {tab === 'livery' ? 'Liveries' : tab === 'contrail' ? 'Contrails' : 'Badges'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {cosmeticTab === 'livery' && (
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {LIVERY_LIST.map((liv) => {
-                        const unlocked = liv.isUnlocked(careerStats);
-                        const equipped = cosmetics.activeLiveryId === liv.id;
-                        return (
-                          <button
-                            key={liv.id}
-                            type="button"
-                            disabled={!unlocked}
-                            onClick={() => handleSelectLivery(liv.id)}
-                            className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors ${
-                              equipped
-                                ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                                : unlocked
-                                ? 'border-slate-800 bg-[#080E1A] text-slate-200 hover:border-slate-600'
-                                : 'border-slate-800/70 bg-[#070B14] text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <div className="flex w-full items-center justify-between gap-1">
-                              <span
-                                className="h-2.5 w-5 rounded-sm border border-slate-600"
-                                style={{ backgroundColor: liv.swatchHex }}
-                              />
-                              {!unlocked ? (
-                                <Lock className="h-3 w-3 text-slate-500" />
-                              ) : equipped ? (
-                                <span className="font-mono text-[9px] text-cyan-300">EQUIPPED</span>
-                              ) : null}
-                            </div>
-                            <div className="text-[11px] font-semibold leading-tight">{liv.name}</div>
-                            <div className="text-[9px] text-slate-400 leading-tight">{liv.unlockHint}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {cosmeticTab === 'contrail' && (
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {CONTRAIL_LIST.map((trail) => {
-                        const unlocked = trail.isUnlocked(careerStats);
-                        const equipped = cosmetics.activeContrailId === trail.id;
-                        return (
-                          <button
-                            key={trail.id}
-                            type="button"
-                            disabled={!unlocked}
-                            onClick={() => handleSelectContrail(trail.id)}
-                            className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors ${
-                              equipped
-                                ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                                : unlocked
-                                ? 'border-slate-800 bg-[#080E1A] text-slate-200 hover:border-slate-600'
-                                : 'border-slate-800/70 bg-[#070B14] text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <div className="flex w-full items-center justify-between gap-1">
-                              <span
-                                className="h-2 w-6 rounded-full"
-                                style={{ backgroundColor: trail.swatchHex }}
-                              />
-                              {!unlocked ? (
-                                <Lock className="h-3 w-3 text-slate-500" />
-                              ) : equipped ? (
-                                <span className="font-mono text-[9px] text-emerald-300">ACTIVE</span>
-                              ) : null}
-                            </div>
-                            <div className="text-[11px] font-semibold leading-tight">{trail.name}</div>
-                            <div className="text-[9px] text-slate-400 leading-tight">{trail.unlockHint}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {cosmeticTab === 'badge' && (
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                      {BADGE_LIST.map((badge) => {
-                        const unlocked = badge.isUnlocked(careerStats);
-                        const equipped = cosmetics.activeBadgeId === badge.id;
-                        return (
-                          <button
-                            key={badge.id}
-                            type="button"
-                            disabled={!unlocked}
-                            onClick={() => handleSelectBadge(badge.id)}
-                            className={`flex flex-col items-start gap-0.5 rounded-lg border p-2 text-left transition-colors ${
-                              equipped
-                                ? 'border-amber-400 bg-amber-500/15 text-white'
-                                : unlocked
-                                ? 'border-slate-800 bg-[#080E1A] text-slate-200 hover:border-slate-600'
-                                : 'border-slate-800/70 bg-[#070B14] text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <div className="flex w-full items-center justify-between gap-1">
-                              <span className="text-[11px] font-semibold">{badge.name}</span>
-                              {!unlocked ? (
-                                <Lock className="h-3 w-3 text-slate-500" />
-                              ) : equipped ? (
-                                <Award className="h-3 w-3 text-amber-400" />
-                              ) : null}
-                            </div>
-                            <div className="text-[9px] text-slate-400">{badge.unlockHint}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Sequential 5-Mission Campaign Selector */}
-                <div className="mt-3">
-                  <div className="text-xs font-medium text-slate-400 mb-1.5">
-                    Sequential Global Campaign (Acts I–V)
-                  </div>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-5">
-                    {MISSION_LIST.map((m) => {
-                      const active = m.id === missionId;
-                      const earnedMedal = Boolean(careerStats.completedMissions[m.id]);
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => handleMissionChange(m.id)}
-                          className={`flex flex-col items-start justify-between rounded-xl border p-2 text-left transition-colors ${
-                            active
-                              ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                              : 'border-slate-800 bg-[#0D1526] text-slate-300 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex w-full items-center justify-between text-[11px] font-mono font-bold text-emerald-300">
-                            <span className="inline-flex items-center gap-1">
-                              <span>{m.code}</span>
-                              {earnedMedal && <Award className="h-3 w-3 text-amber-400" />}
-                            </span>
-                            <span>{m.targetCount} OBJ</span>
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-semibold leading-tight text-slate-100">
-                            {m.name}
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
-                            {m.defenseLabel}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Active Chapter Storyline & Terrain Intelligence Dossier */}
-                <div className="mt-3 rounded-xl border border-slate-800 bg-[#0D1526] p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-emerald-300">
-                      Act {activeMission.chapter}: {activeMission.name}
-                    </span>
-                    <span className="text-slate-400">{activeMission.winConditionLabel}</span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-300">
-                    {activeMission.narrativeBrief}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 border-t border-slate-800/80 pt-1.5">
-                    <span>
-                      Terrain: <strong className="text-slate-200 font-medium">{activeMission.terrainFocus}</strong>
-                    </span>
-                    <span className="text-slate-600">·</span>
-                    <span>
-                      Threats: <strong className="text-rose-300 font-medium">{activeMission.threatSummary}</strong>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-3 space-y-2 rounded-xl border border-slate-800 bg-[#0D1526] p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-medium text-slate-300">
-                      {activeMission.useOriginCoords ? 'Home Airspace GPS' : `Staging Airfield`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => requestGeolocation(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/20 whitespace-nowrap shrink-0"
-                    >
-                      <Crosshair className="h-3.5 w-3.5" />
-                      <span>{gpsStatus === 'locating' ? 'Locating...' : 'Use My GPS'}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <label htmlFor="launch-city" className="text-xs text-slate-400">
-                      Allied launch base
-                    </label>
-                    <select
-                      id="launch-city"
-                      value={selectedCityId}
-                      onChange={(e) => handleCityChange(e.target.value)}
-                      className="max-w-[230px] rounded-lg border border-slate-700 bg-[#080E1A] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
-                    >
-                      {liveGpsCoords && <option value="gps">My Live GPS Location</option>}
-                      {factionCities.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.name}, {loc.country}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <p className="text-xs font-mono tabular-nums text-slate-400">
-                    {activeMission.useOriginCoords ? gpsMessage : activeMission.description}
-                  </p>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-slate-400">
-                    A/D: Bank · Q/Z: Climb/Dive · W/Shift: Boost · G: Bomb/AGM · E: Strike · F: ASAT
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleStartOrResume}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-emerald-300"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>Launch Sortie</span>
-                  </button>
-                </div>
-              </>
-            )}
-
+      {/* Paused / Mission Complete / Defeat Modal */}
+      {(status === 'paused' || status === 'mission_complete' || status === 'wasted') && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4 bg-[#03060D]/55">
+          <div className="pointer-events-auto w-full max-w-lg rounded-2xl border border-white/15 bg-[#070C18]/96 p-5 shadow-2xl">
             {status === 'paused' && (
               <>
-                <div className="flex items-center gap-2.5">
-                  <FactionFlag faction={factionId} className="w-7 h-4.5 border border-slate-600" />
-                  <h2 className="font-display text-2xl font-bold text-white">Sortie Paused</h2>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={activeCraftImage}
+                      alt={activeCraftName}
+                      className="h-12 w-20 rounded-lg object-cover border border-white/15 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <FactionFlag faction={factionId} className="w-6 h-4 border border-slate-600 shrink-0" />
+                        <h2 className="font-display text-xl font-bold text-white truncate">
+                          {activeCraftName}
+                        </h2>
+                      </div>
+                      <div className="text-xs font-mono text-cyan-300">
+                        {activeCraftCategory} · PAUSED
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <p className="mt-1.5 text-sm text-slate-300">
-                  {telemetry?.activeAircraftName ?? activeFaction.level1Jet} ·{' '}
-                  {activeMission.shortLabel} · {telemetry?.altitudeBand ?? 'LOW ALT'} ({telemetry?.altitudeKm ?? 10} km)
-                </p>
-                <div className="mt-5 flex items-center justify-end gap-3">
+
+                <div className="mt-4 rounded-xl border border-white/10 bg-[#0D1526] p-3 text-[11px] font-mono text-slate-300 space-y-1.5">
+                  <div>
+                    <strong className="text-white">Flight:</strong> W/S or ↑/↓ Climb/Dive · A/D or ←/→ Bank · Shift Boost · Wheel Zoom/Alt
+                  </div>
+                  <div>
+                    <strong className="text-white">Mouse & Pad:</strong> Mouse Steer (M) · LMB Vulcan · RMB Missile · Mid-Drag Orbit · Gamepad Ready
+                  </div>
+                  <div>
+                    <strong className="text-white">Combat & Support:</strong> Space/C Cannon · G Missile · B Bomb · R Roll · E Wing · T Escort/Refuel
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleMusic}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
+                      !musicMuted && !muted
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                        : 'border-white/10 bg-[#0D1526] text-slate-300'
+                    }`}
+                  >
+                    <Music className="h-3.5 w-3.5" />
+                    <span>{musicMuted ? 'Music Off' : 'Music On'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMouseSteerEnabled((v) => !v)}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
+                      mouseSteerEnabled
+                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
+                        : 'border-white/10 bg-[#0D1526] text-slate-300'
+                    }`}
+                  >
+                    <MousePointer2 className="h-3.5 w-3.5" />
+                    <span>{mouseSteerEnabled ? 'Mouse Aim On' : 'Mouse Aim Off'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundboardOpen((v) => !v)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-[#0D1526] px-3 text-xs font-semibold text-slate-200 hover:border-cyan-400/60"
+                  >
+                    <Sliders className="h-3.5 w-3.5" />
+                    <span>Soundboard</span>
+                  </button>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetSignal((n) => n + 1);
+                      setStatus('idle');
+                    }}
+                    className="h-10 rounded-xl border border-white/10 bg-[#0D1526] px-3.5 text-xs font-medium text-slate-300 hover:text-white"
+                  >
+                    Menu
+                  </button>
                   <button
                     type="button"
                     onClick={handleRestart}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-slate-800 px-3.5 text-xs font-medium text-slate-200"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>Restart</span>
                   </button>
                   <button
                     type="button"
-                    onClick={handleStartOrResume}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 whitespace-nowrap shrink-0"
+                    onClick={handleLaunchOrResume}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-500 px-5 text-sm font-bold text-slate-950 hover:bg-emerald-400"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     <span>Resume</span>
@@ -2103,233 +1459,117 @@ export default function App() {
 
             {status === 'mission_complete' && finalStats && (
               <>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
                     <Award className="h-4 w-4" />
-                    <span>
-                      {activeFaction.name} · {activeMission.storyPhase} Secured
-                    </span>
-                  </div>
-                  <FactionFlag faction={factionId} className="w-8 h-5 border border-slate-600" />
+                    <span>{activeMission.name}</span>
+                  </span>
+                  <FactionFlag faction={factionId} className="w-7 h-4.5 border border-slate-600" />
                 </div>
-
-                <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-emerald-300">
-                  MISSION COMPLETED
+                <h2 className="mt-2 font-display text-3xl font-bold text-emerald-300">
+                  MISSION COMPLETE
                 </h2>
-                <p className="mt-1 text-xs text-slate-300">
-                  {getCommanderCallout(factionId, 'victory')}
-                </p>
-
-                <div className="mt-3.5 rounded-xl border border-emerald-500/30 bg-[#0D1526] p-3.5">
-                  <div className="flex items-center justify-between text-xs text-slate-300 mb-2">
-                    <span>Escort Wing Formation (+{finalStats.escortBonusSec}s SAM Suppression Bonus)</span>
-                    <span className="font-mono font-semibold text-sky-300">
-                      {finalStats.bombersInLine} × {activeFaction.bomberName}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {Array.from({ length: Math.max(1, finalStats.bombersInLine) }).map((_, i) => (
-                      <svg
-                        key={i}
-                        viewBox="0 0 32 20"
-                        className="h-5 w-8 text-sky-300"
-                        aria-hidden="true"
-                      >
-                        <polygon
-                          points="16,2 31,15 23,15 16,11 9,15 1,15"
-                          fill="currentColor"
-                        />
-                      </svg>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-[#0D1526] p-4 font-mono tabular-nums sm:grid-cols-4">
+                <div className="mt-1 text-xs font-mono text-cyan-300">{finalStats.activeAircraftName}</div>
+                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-[#0D1526] p-3 font-mono tabular-nums text-center">
                   <div>
-                    <div className="text-xs font-sans text-slate-400">Influence</div>
-                    <div className="mt-0.5 text-lg font-bold text-amber-400">
+                    <div className="text-[11px] text-slate-400">Score</div>
+                    <div className="text-lg font-bold text-amber-400">
                       {finalStats.score.toLocaleString()}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-sans text-slate-400">SAMs Suppressed</div>
-                    <div className="mt-0.5 text-lg font-bold text-cyan-300">
-                      {finalStats.samsSuppressed}
+                    <div className="text-[11px] text-slate-400">Targets</div>
+                    <div className="text-lg font-bold text-cyan-300">
+                      {finalStats.samsSuppressed + finalStats.navalDestroyed}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-sans text-slate-400">Distance Flown</div>
-                    <div className="mt-0.5 text-lg font-semibold text-emerald-400">
-                      {finalStats.distanceKm.toLocaleString()} km
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs font-sans text-slate-400">Starlinks Hit</div>
-                    <div className="mt-0.5 text-lg font-semibold text-orange-300">
-                      {finalStats.starlinksDestroyed}
+                    <div className="text-[11px] text-slate-400">Distance</div>
+                    <div className="text-lg font-semibold text-emerald-400">
+                      {finalStats.distanceKm.toLocaleString()}km
                     </div>
                   </div>
                 </div>
-
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0D1526] px-3.5 py-2 text-xs">
-                  <span className="text-slate-400">Campaign Progression</span>
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                    {MISSION_LIST.map((m) => {
-                      const earned = Boolean(careerStats.completedMissions[m.id]);
-                      return (
-                        <span
-                          key={m.id}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                            earned
-                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
-                              : 'border-slate-800 bg-slate-900 text-slate-500'
-                          }`}
-                        >
-                          <Award className="h-3 w-3" />
-                          <span>{m.code}</span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => handleCopyRunSummary(finalStats, true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 whitespace-nowrap shrink-0"
+                    onClick={() => {
+                      setFinalStats(null);
+                      setStatus('playing');
+                    }}
+                    className="h-10 rounded-xl border border-white/10 bg-slate-800 px-3.5 text-xs font-medium text-slate-200"
                   >
-                    {copiedSummary ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-                    <span>{copiedSummary ? 'Copied Debrief!' : 'Share Run Summary'}</span>
+                    Continue
                   </button>
-
-                  <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRestart}
+                    className="h-10 rounded-xl border border-white/10 bg-slate-800 px-3.5 text-xs font-medium text-slate-200"
+                  >
+                    Replay
+                  </button>
+                  {activeMission.nextMissionId && (
                     <button
                       type="button"
-                      onClick={handleContinueEndless}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      onClick={handleAdvanceCampaign}
+                      className="inline-flex h-10 items-center gap-1 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-slate-950"
                     >
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Continue Patrol</span>
+                      <span>Next</span>
+                      <ChevronRight className="h-4 w-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleRestart}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-xs font-medium text-slate-200 hover:bg-slate-700 whitespace-nowrap shrink-0"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Replay</span>
-                    </button>
-                    {activeMission.nextMissionId && (
-                      <button
-                        type="button"
-                        onClick={handleAdvanceCampaignMission}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap shrink-0"
-                      >
-                        <span>Next: {MISSIONS[activeMission.nextMissionId].code}</span>
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
               </>
             )}
 
             {status === 'wasted' && finalStats && (
               <>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-semibold text-rose-400">
-                    {finalStats.endReason === 'sam'
-                      ? `Shot Down by Enemy ${finalStats.samSystemName}`
-                      : finalStats.endReason === 'debris'
-                      ? 'Destroyed by Kessler Orbital Debris'
-                      : 'Out of Fuel — Forced Glide Crash'}
-                  </span>
-                  <FactionFlag faction={factionId} className="w-8 h-5 border border-slate-600" />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-rose-400">Sortie Down</span>
+                  <FactionFlag faction={factionId} className="w-7 h-4.5 border border-slate-600" />
                 </div>
-
-                <h2 className="mt-1 font-display text-4xl font-extrabold tracking-widest text-rose-500">
+                <h2 className="mt-2 font-display text-3xl font-extrabold text-rose-500">
                   SORTIE LOST
                 </h2>
-                <p className="mt-1 text-xs text-slate-300">
-                  {getCommanderCallout(factionId, 'defeat')} ({finalStats.territory}:{' '}
-                  {formatCoord(finalStats.lat, 'N', 'S')}, {formatCoord(finalStats.lng, 'E', 'W')})
-                </p>
-
-                <div className="mt-4 rounded-xl border border-rose-500/25 bg-[#0D1526] p-3.5">
-                  <div className="flex items-center justify-between text-xs text-slate-300 mb-2">
-                    <span>Escort Wing Deployed</span>
-                    <span className="font-mono font-semibold text-slate-200">
-                      {finalStats.bombersInLine} × {activeFaction.bomberName}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {finalStats.bombersInLine > 0 ? (
-                      Array.from({ length: finalStats.bombersInLine }).map((_, i) => (
-                        <svg
-                          key={i}
-                          viewBox="0 0 32 20"
-                          className="h-4 w-7 text-rose-400/80"
-                          aria-hidden="true"
-                        >
-                          <polygon
-                            points="16,2 31,15 23,15 16,11 9,15 1,15"
-                            fill="currentColor"
-                          />
-                        </svg>
-                      ))
-                    ) : (
-                      <span className="text-xs text-slate-500">
-                        Secure regional objectives or shoot down Starlink satellites to deploy escort bombers
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-[#0D1526] p-4 font-mono tabular-nums sm:grid-cols-4">
+                <div className="mt-1 text-xs font-mono text-cyan-300">{finalStats.activeAircraftName}</div>
+                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-[#0D1526] p-3 font-mono tabular-nums text-center">
                   <div>
-                    <div className="text-xs font-sans text-slate-400">Influence</div>
-                    <div className="mt-0.5 text-lg font-bold text-amber-400">
+                    <div className="text-[11px] text-slate-400">Score</div>
+                    <div className="text-lg font-bold text-amber-400">
                       {finalStats.score.toLocaleString()}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-sans text-slate-400">SAMs Suppressed</div>
-                    <div className="mt-0.5 text-lg font-bold text-cyan-300">
-                      {finalStats.samsSuppressed}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs font-sans text-slate-400">Objectives</div>
-                    <div className="mt-0.5 text-lg font-semibold text-emerald-400">
+                    <div className="text-[11px] text-slate-400">Beacons</div>
+                    <div className="text-lg font-bold text-emerald-400">
                       {finalStats.beaconsCollected}/{finalStats.missionGoalCount}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-sans text-slate-400">Distance Flown</div>
-                    <div className="mt-0.5 text-lg font-semibold text-slate-200">
-                      {finalStats.distanceKm.toLocaleString()} km
+                    <div className="text-[11px] text-slate-400">Distance</div>
+                    <div className="text-lg font-semibold text-slate-200">
+                      {finalStats.distanceKm.toLocaleString()}km
                     </div>
                   </div>
                 </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="mt-5 flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => handleCopyRunSummary(finalStats, false)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 whitespace-nowrap shrink-0"
+                    onClick={() => {
+                      setResetSignal((n) => n + 1);
+                      setStatus('idle');
+                    }}
+                    className="h-10 rounded-xl border border-white/10 bg-[#0D1526] px-4 text-xs font-medium text-slate-200"
                   >
-                    {copiedSummary ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-                    <span>{copiedSummary ? 'Copied Debrief!' : 'Share Run Summary'}</span>
+                    Menu
                   </button>
-
                   <button
                     type="button"
                     onClick={handleRestart}
-                    className="inline-flex items-center gap-2 rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rose-400 whitespace-nowrap shrink-0"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-rose-500 px-5 text-sm font-semibold text-white"
                   >
                     <RotateCcw className="h-4 w-4" />
-                    <span>Redeploy Squadron</span>
+                    <span>Redeploy</span>
                   </button>
                 </div>
               </>
@@ -2337,232 +1577,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Unified Collapsible Bottom Control Dock */}
-      <div
-        className={`fixed bottom-4 left-1/2 z-20 -translate-x-1/2 transition-transform duration-200 ${
-          dockCollapsed ? 'translate-y-[calc(100%-30px)]' : 'translate-y-0'
-        }`}
-        style={{ maxWidth: 'min(1120px, 96vw)' }}
-      >
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 border-slate-700/80 bg-[#080E1A]/95 px-3 py-1 text-[11px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0"
-          >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span>Show Controls (H)</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="h-3.5 w-3.5" />
-                <span>Hide Controls (H)</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-[#080E1A]/95 px-3.5 py-2.5 shadow-xl">
-          <div className="flex items-center gap-1.5">
-            {status === 'playing' ? (
-              <button
-                type="button"
-                onClick={() => setStatus('paused')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 whitespace-nowrap shrink-0"
-              >
-                <Pause className="h-3.5 w-3.5" />
-                <span>Pause</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleStartOrResume}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 whitespace-nowrap shrink-0"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>{status === 'paused' ? 'Resume' : 'Fly'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleRestart}
-              title="Restart Sortie"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Reset</span>
-            </button>
-          </div>
-
-          <div className="h-5 w-px bg-slate-800" aria-hidden="true" />
-
-          {/* Faction & Mission Selectors in Dock */}
-          <div className="flex items-center gap-1.5">
-            <FactionFlag faction={factionId} className="w-5 h-3.5 border border-slate-700" />
-            <select
-              aria-label="Coalition Team"
-              value={factionId}
-              onChange={(e) => handleFactionChange(e.target.value as FactionId)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none"
-            >
-              {FACTION_LIST.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.shortName} · {f.level1Jet}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Mission Theater"
-              value={missionId}
-              onChange={(e) => handleMissionChange(e.target.value as MissionId)}
-              className="max-w-[165px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-emerald-300 focus:border-emerald-400 focus:outline-none"
-            >
-              {MISSION_LIST.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.shortLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="h-5 w-px bg-slate-800" aria-hidden="true" />
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => requestGeolocation(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 whitespace-nowrap shrink-0"
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-              <span>Locate Me</span>
-            </button>
-
-            <select
-              aria-label="Allied Base City"
-              value={selectedCityId}
-              onChange={(e) => handleCityChange(e.target.value)}
-              className="max-w-[125px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none"
-            >
-              {liveGpsCoords && <option value="gps">My Live GPS</option>}
-              {factionCities.map((loc) => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="h-5 w-px bg-slate-800" aria-hidden="true" />
-
-          <div className="flex items-center rounded-lg bg-slate-900 p-0.5 border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setControlMode('arcade')}
-              className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                controlMode === 'arcade'
-                  ? 'bg-slate-700 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Arcade
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setControlMode('gps');
-                if (!liveGpsCoords) requestGeolocation(false);
-              }}
-              className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                controlMode === 'gps'
-                  ? 'bg-cyan-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              GPS
-            </button>
-          </div>
-
-          <div className="flex items-center rounded-lg bg-slate-900 p-0.5 border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setCameraMode('follow')}
-              className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                cameraMode === 'follow'
-                  ? 'bg-slate-700 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Chase
-            </button>
-            <button
-              type="button"
-              onClick={() => setCameraMode('orbit')}
-              className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                cameraMode === 'orbit'
-                  ? 'bg-slate-700 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Orbit
-            </button>
-          </div>
-
-          <div className="flex items-center rounded-lg bg-slate-900 p-0.5 border border-slate-800 font-mono tabular-nums">
-            {[1, 1.5, 2].map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => setSpeedMultiplier(spd)}
-                className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  speedMultiplier === spd
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {spd}x
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleToggleTilt}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                tiltEnabled
-                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
-              }`}
-            >
-              <Smartphone className="h-3.5 w-3.5" />
-              <span>{tiltEnabled ? 'Tilt ON' : 'Tilt'}</span>
-            </button>
-            {tiltEnabled && (
-              <button
-                type="button"
-                onClick={handleRecenterTilt}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-400 whitespace-nowrap shrink-0"
-              >
-                Zero
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
-            className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-slate-500 hover:text-white shrink-0"
-          >
-            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

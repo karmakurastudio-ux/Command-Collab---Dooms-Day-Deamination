@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
-import countriesAtlas from 'world-atlas/countries-110m.json';
+import countriesAtlas from 'world-atlas/countries-50m.json';
 import { FACTIONS, type FactionId } from './factions';
 import { MISSIONS, type MissionId } from './missions';
 
 export const EARTH_RADIUS_KM = 6371;
-export const GLOBE_RADIUS = 20;
+export const GLOBE_RADIUS = 28;
 
 export type CityAlliance = 'friendly' | 'hostile';
 
@@ -306,7 +306,7 @@ export function formatCoord(value: number, posChar: string, negChar: string): st
 export interface NavalPatrolSeed {
   id: string;
   name: string;
-  kind: 'carrier' | 'submarine' | 'dreadnought';
+  kind: 'carrier' | 'submarine' | 'dreadnought' | 'destroyer';
   lat: number;
   lng: number;
 }
@@ -316,11 +316,13 @@ export const GLOBAL_NAVAL_ZONES: NavalPatrolSeed[] = [
   { id: 'nv-arabian', name: 'Arabian Sea Attack Sub', kind: 'submarine', lat: 18.5, lng: 63.2 },
   { id: 'nv-scs-1', name: 'South China Sea Carrier', kind: 'carrier', lat: 14.8, lng: 114.6 },
   { id: 'nv-scs-2', name: 'Luzon Strait Attack Sub', kind: 'submarine', lat: 20.1, lng: 120.2 },
+  { id: 'nv-tokyo', name: 'Sagami Aegis Destroyer', kind: 'destroyer', lat: 33.8, lng: 140.9 },
   { id: 'nv-barents', name: 'Barents Sea Ballistic Sub', kind: 'submarine', lat: 72.8, lng: 36.5 },
   { id: 'nv-giuk', name: 'GIUK Gap Escort Fleet', kind: 'carrier', lat: 62.5, lng: -12.4 },
   { id: 'nv-atlantic', name: 'North Atlantic Wolfpack Sub', kind: 'submarine', lat: 43.2, lng: -34.0 },
+  { id: 'nv-norfolk', name: 'Atlantic Escort Destroyer', kind: 'destroyer', lat: 36.5, lng: -71.5 },
   { id: 'nv-pacific', name: 'Mid-Pacific Strike Group', kind: 'carrier', lat: 28.4, lng: 158.0 },
-  { id: 'nv-med', name: 'Eastern Med Task Force', kind: 'dreadnought', lat: 34.4, lng: 25.5 },
+  { id: 'nv-med', name: 'Eastern Med Task Force', kind: 'destroyer', lat: 34.4, lng: 25.5 },
 ];
 
 export function getNavalPatrolSeeds(
@@ -329,7 +331,9 @@ export function getNavalPatrolSeeds(
 ): NavalPatrolSeed[] {
   const mapKind = (k: NavalPatrolSeed['kind']): NavalPatrolSeed['kind'] => {
     if (eraNavalFlavor === 'ww1') return 'dreadnought';
-    if (eraNavalFlavor === 'ww2' && k === 'carrier') return Math.random() > 0.5 ? 'carrier' : 'dreadnought';
+    if (eraNavalFlavor === 'ww2' && (k === 'carrier' || k === 'destroyer')) {
+      return Math.random() > 0.5 ? 'carrier' : 'dreadnought';
+    }
     return k;
   };
   let pool = GLOBAL_NAVAL_ZONES;
@@ -338,11 +342,53 @@ export function getNavalPatrolSeeds(
   } else if (missionId === 'arctic') {
     pool = GLOBAL_NAVAL_ZONES.filter((n) => n.id.includes('barents') || n.id.includes('giuk') || n.id.includes('atlantic'));
   } else if (missionId === 'island_chain') {
-    pool = GLOBAL_NAVAL_ZONES.filter((n) => n.id.includes('scs') || n.id.includes('pacific'));
+    pool = GLOBAL_NAVAL_ZONES.filter((n) => n.id.includes('scs') || n.id.includes('pacific') || n.id.includes('tokyo'));
   }
   if (pool.length === 0) pool = GLOBAL_NAVAL_ZONES;
   return pool.map((n) => ({ ...n, kind: mapKind(n.kind) }));
 }
+
+export interface GroundUnitSeed {
+  id: string;
+  kind: 'tank' | 'radar' | 'convoy';
+  lat: number;
+  lng: number;
+  alliance: CityAlliance;
+}
+
+export const GLOBAL_GROUND_UNITS: GroundUnitSeed[] = [
+  { id: 'gu-sf', kind: 'convoy', lat: 37.9, lng: -121.6, alliance: 'friendly' },
+  { id: 'gu-hou', kind: 'tank', lat: 30.2, lng: -95.8, alliance: 'friendly' },
+  { id: 'gu-nyc', kind: 'radar', lat: 40.9, lng: -74.5, alliance: 'friendly' },
+  { id: 'gu-lon', kind: 'radar', lat: 51.7, lng: -0.6, alliance: 'friendly' },
+  { id: 'gu-ber', kind: 'tank', lat: 52.3, lng: 13.9, alliance: 'friendly' },
+  { id: 'gu-par', kind: 'convoy', lat: 48.6, lng: 2.8, alliance: 'friendly' },
+  { id: 'gu-riy', kind: 'tank', lat: 24.9, lng: 46.1, alliance: 'friendly' },
+  { id: 'gu-tok', kind: 'radar', lat: 35.9, lng: 139.2, alliance: 'friendly' },
+  { id: 'gu-seo', kind: 'tank', lat: 37.8, lng: 127.2, alliance: 'friendly' },
+  { id: 'gu-mos', kind: 'tank', lat: 55.5, lng: 37.1, alliance: 'hostile' },
+  { id: 'gu-teh', kind: 'radar', lat: 35.4, lng: 51.8, alliance: 'hostile' },
+  { id: 'gu-bei', kind: 'tank', lat: 40.1, lng: 116.1, alliance: 'hostile' },
+  { id: 'gu-pyo', kind: 'convoy', lat: 39.2, lng: 126.1, alliance: 'hostile' },
+  { id: 'gu-min', kind: 'tank', lat: 53.6, lng: 27.9, alliance: 'hostile' },
+  { id: 'gu-dam', kind: 'radar', lat: 33.7, lng: 36.6, alliance: 'hostile' },
+];
+
+export interface HeliPatrolSeed {
+  id: string;
+  factionId: FactionId;
+  lat: number;
+  lng: number;
+}
+
+export const GLOBAL_HELI_PATROLS: HeliPatrolSeed[] = [
+  { id: 'hp-usa', factionId: 'usa', lat: 36.5, lng: -119.5 },
+  { id: 'hp-eu', factionId: 'eu', lat: 49.5, lng: 7.2 },
+  { id: 'hp-rus', factionId: 'russia', lat: 56.2, lng: 39.2 },
+  { id: 'hp-chn', factionId: 'china', lat: 37.8, lng: 117.4 },
+  { id: 'hp-jpn', factionId: 'japan', lat: 35.2, lng: 138.4 },
+  { id: 'hp-prk', factionId: 'dprk', lat: 38.6, lng: 126.4 },
+];
 
 export function getFriendlyCities(
   factionId: FactionId,
@@ -532,3 +578,211 @@ export function pickNextBeaconLocation(
   const pool = candidates.length > 0 ? candidates : friendlyCities;
   return pool[Math.floor(Math.random() * pool.length)];
 }
+
+export type AirTrafficKind = 'airforce_one' | 'private_jet' | 'boeing787' | 'airbusA350';
+
+export interface AirTrafficSeed {
+  id: string;
+  callsign: string;
+  label: string;
+  kind: AirTrafficKind;
+  isRare: boolean;
+  startLat: number;
+  startLng: number;
+  endLat: number;
+  endLng: number;
+  altitudeKm: number;
+  speedScale: number;
+}
+
+export const GLOBAL_AIR_TRAFFIC: AirTrafficSeed[] = [
+  {
+    id: 'af1-vip',
+    callsign: 'AIR FORCE ONE',
+    label: 'VC-25A Air Force One',
+    kind: 'airforce_one',
+    isRare: true,
+    startLat: 38.9,
+    startLng: -77.0,
+    endLat: 51.5,
+    endLng: -0.1,
+    altitudeKm: 13,
+    speedScale: 1.04,
+  },
+  {
+    id: 'g700-vip',
+    callsign: 'EXEC G700',
+    label: 'Gulfstream G700 Private Jet',
+    kind: 'private_jet',
+    isRare: true,
+    startLat: 37.7,
+    startLng: -122.4,
+    endLat: 35.6,
+    endLng: 139.6,
+    altitudeKm: 15,
+    speedScale: 1.12,
+  },
+  {
+    id: 'b787-atl',
+    callsign: 'BOEING 787',
+    label: 'Boeing 787-9 Dreamliner',
+    kind: 'boeing787',
+    isRare: false,
+    startLat: 40.7,
+    startLng: -74.0,
+    endLat: 48.8,
+    endLng: 2.3,
+    altitudeKm: 11.5,
+    speedScale: 0.96,
+  },
+  {
+    id: 'a350-eurasia',
+    callsign: 'AIRBUS A350',
+    label: 'Airbus A350-900 XWB',
+    kind: 'airbusA350',
+    isRare: false,
+    startLat: 50.1,
+    startLng: 8.6,
+    endLat: 24.45,
+    endLng: 54.37,
+    altitudeKm: 12,
+    speedScale: 0.95,
+  },
+  {
+    id: 'b787-pac',
+    callsign: 'BOEING 787-10',
+    label: 'Boeing 787 Pacific Express',
+    kind: 'boeing787',
+    isRare: false,
+    startLat: 35.67,
+    startLng: 139.65,
+    endLat: 1.35,
+    endLng: 103.82,
+    altitudeKm: 11.8,
+    speedScale: 0.94,
+  },
+  {
+    id: 'a350-south',
+    callsign: 'AIRBUS A350-1000',
+    label: 'Airbus A350 Atlantic',
+    kind: 'airbusA350',
+    isRare: false,
+    startLat: -22.9,
+    startLng: -43.17,
+    endLat: 38.72,
+    endLng: -9.14,
+    altitudeKm: 12.2,
+    speedScale: 0.92,
+  },
+];
+
+export interface RescueZoneSeed {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export const GLOBAL_RESCUE_ZONES: RescueZoneSeed[] = [
+  { id: 'res-hormuz', name: 'Gulf Maritime Distress Beacon', lat: 26.2, lng: 56.4 },
+  { id: 'res-med', name: 'Aegean Sea Airlift Zone', lat: 36.1, lng: 25.4 },
+  { id: 'res-scs', name: 'Luzon Strait Rescue Zone', lat: 19.2, lng: 119.5 },
+  { id: 'res-giuk', name: 'North Atlantic Rescue Beacon', lat: 60.8, lng: -15.2 },
+  { id: 'res-pacific', name: 'Mid-Pacific Coast Guard Zone', lat: 29.5, lng: -145.2 },
+  { id: 'res-japan', name: 'Philippine Sea Evacuation Zone', lat: 28.4, lng: 134.8 },
+];
+
+export function pickSupplyPickupLocation(
+  headLat: number,
+  headLng: number,
+  indexSeed: number
+): { lat: number; lng: number } {
+  const angle = (indexSeed * 117 + Math.random() * 65) % 360;
+  const distKm = 650 + (indexSeed % 3) * 420 + Math.random() * 280;
+  return destinationLatLng(headLat, headLng, angle, distKm);
+}
+
+export interface OilFieldSeed {
+  id: string;
+  name: string;
+  offshore: boolean;
+  lat: number;
+  lng: number;
+}
+
+export const GLOBAL_OIL_FIELDS: OilFieldSeed[] = [
+  { id: 'oil-gulf', name: 'Gulf of Mexico Offshore Rig', offshore: true, lat: 27.6, lng: -92.8 },
+  { id: 'oil-houston', name: 'Permian & Houston Refinery', offshore: false, lat: 30.8, lng: -97.4 },
+  { id: 'oil-prudhoe', name: 'Prudhoe Bay Oil Field', offshore: false, lat: 70.1, lng: -148.5 },
+  { id: 'oil-northsea', name: 'North Sea Brent Platform', offshore: true, lat: 58.6, lng: 2.2 },
+  { id: 'oil-ghawar', name: 'Ghawar Super-Field', offshore: false, lat: 25.4, lng: 49.2 },
+  { id: 'oil-adnoc', name: 'Zakum Offshore Oil Field', offshore: true, lat: 24.8, lng: 53.7 },
+  { id: 'oil-baku', name: 'Caspian Offshore Rig', offshore: true, lat: 40.2, lng: 50.6 },
+  { id: 'oil-maracaibo', name: 'Orinoco & Maracaibo Field', offshore: false, lat: 9.8, lng: -71.2 },
+  { id: 'oil-bonny', name: 'Niger Delta Offshore Rig', offshore: true, lat: 4.1, lng: 6.4 },
+  { id: 'oil-siberian', name: 'West Siberian Crude Field', offshore: false, lat: 61.2, lng: 73.4 },
+  { id: 'oil-scs', name: 'South China Sea Platform', offshore: true, lat: 19.6, lng: 114.2 },
+];
+
+export interface NavalBaseSeed {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  alliance: CityAlliance;
+}
+
+export const GLOBAL_NAVAL_BASES: NavalBaseSeed[] = [
+  { id: 'nb-norfolk', name: 'Norfolk Naval Base', lat: 36.94, lng: -76.33, alliance: 'friendly' },
+  { id: 'nb-sandiego', name: 'San Diego Naval Base', lat: 32.68, lng: -117.15, alliance: 'friendly' },
+  { id: 'nb-pearl', name: 'Pearl Harbor Naval Base', lat: 21.35, lng: -157.95, alliance: 'friendly' },
+  { id: 'nb-yokosuka', name: 'Yokosuka Naval Base', lat: 35.29, lng: 139.67, alliance: 'friendly' },
+  { id: 'nb-portsmouth', name: 'Portsmouth Naval Base', lat: 50.8, lng: -1.1, alliance: 'friendly' },
+  { id: 'nb-brest', name: 'Brest Naval Base', lat: 48.38, lng: -4.49, alliance: 'friendly' },
+  { id: 'nb-singapore', name: 'Changi Naval Base', lat: 1.32, lng: 104.02, alliance: 'friendly' },
+  { id: 'nb-sydney', name: 'Garden Island Fleet Base', lat: -33.86, lng: 151.23, alliance: 'friendly' },
+  { id: 'nb-murmansk', name: 'Severomorsk Northern Fleet', lat: 69.07, lng: 33.42, alliance: 'hostile' },
+  { id: 'nb-qingdao', name: 'Qingdao Submarine Base', lat: 36.07, lng: 120.38, alliance: 'hostile' },
+  { id: 'nb-bandar', name: 'Bandar Abbas Naval Base', lat: 27.14, lng: 56.21, alliance: 'hostile' },
+];
+
+export type CapitalLandmarkStyle =
+  | 'eiffel'
+  | 'bigben'
+  | 'nyc_spire'
+  | 'burj'
+  | 'kremlin'
+  | 'tokyo_tower'
+  | 'beijing_zun'
+  | 'pyramids'
+  | 'opera'
+  | 'washington'
+  | 'tower_cluster';
+
+export interface CapitalLandmarkSeed {
+  id: string;
+  name: string;
+  style: CapitalLandmarkStyle;
+  lat: number;
+  lng: number;
+}
+
+export const GLOBAL_CAPITAL_LANDMARKS: CapitalLandmarkSeed[] = [
+  { id: 'lm-dc', name: 'Washington Capitol & Obelisk', style: 'washington', lat: 38.89, lng: -77.03 },
+  { id: 'lm-nyc', name: 'Manhattan Skyline Spire', style: 'nyc_spire', lat: 40.71, lng: -74.01 },
+  { id: 'lm-paris', name: 'Eiffel Tower · Paris', style: 'eiffel', lat: 48.86, lng: 2.29 },
+  { id: 'lm-london', name: 'Big Ben & Shard · London', style: 'bigben', lat: 51.5, lng: -0.12 },
+  { id: 'lm-berlin', name: 'Fernsehturm · Berlin', style: 'tower_cluster', lat: 52.52, lng: 13.41 },
+  { id: 'lm-moscow', name: 'Kremlin Towers · Moscow', style: 'kremlin', lat: 55.75, lng: 37.62 },
+  { id: 'lm-dubai', name: 'Burj Khalifa · Dubai', style: 'burj', lat: 25.2, lng: 55.27 },
+  { id: 'lm-cairo', name: 'Giza Pyramids · Cairo', style: 'pyramids', lat: 29.98, lng: 31.13 },
+  { id: 'lm-tokyo', name: 'Tokyo Skytree · Tokyo', style: 'tokyo_tower', lat: 35.71, lng: 139.81 },
+  { id: 'lm-beijing', name: 'Capital Towers · Beijing', style: 'beijing_zun', lat: 39.91, lng: 116.46 },
+  { id: 'lm-seoul', name: 'Lotte World Tower · Seoul', style: 'burj', lat: 37.51, lng: 127.1 },
+  { id: 'lm-sydney', name: 'Sydney Opera Harbor', style: 'opera', lat: -33.86, lng: 151.21 },
+  { id: 'lm-singapore', name: 'Marina Bay Towers', style: 'tower_cluster', lat: 1.28, lng: 103.86 },
+  { id: 'lm-riyadh', name: 'Kingdom Spire · Riyadh', style: 'nyc_spire', lat: 24.71, lng: 46.67 },
+  { id: 'lm-rio', name: 'Rio Peak & Harbor Towers', style: 'tower_cluster', lat: -22.95, lng: -43.21 },
+];
+
+

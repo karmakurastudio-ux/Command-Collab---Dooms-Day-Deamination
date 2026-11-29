@@ -28,6 +28,12 @@ export default defineConfig(() => {
         },
       },
     ],
+    worker: {
+      format: 'es' as const,
+    },
+    build: {
+      target: 'esnext',
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

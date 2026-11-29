@@ -139,7 +139,7 @@ export const CommsSidebar: React.FC<CommsSidebarProps> = ({
       id: `ai-escort-${idx + 1}`,
       callsign: `${f.shortName}-ESCORT-${idx + 1}`,
       role: (idx === 0 ? 'recon' : idx === 1 ? 'strike' : 'asat') as SquadRoleId,
-      aircraft: idx === 0 ? f.level1Jet : f.bomberName,
+      aircraft: idx === 0 ? f.level1Jet : f.droneName,
     }));
   }, [aiSupportCount, factionId]);
 

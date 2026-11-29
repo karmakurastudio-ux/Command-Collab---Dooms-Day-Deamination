@@ -16,11 +16,15 @@ export interface RadarStarlinkPoint extends RadarPoint {
 export interface RadarPayload {
   target: RadarPoint;
   sams: RadarSamPoint[];
+  aaa?: RadarSamPoint[];
   missiles: RadarPoint[];
   starlinks: RadarStarlinkPoint[];
   debris: RadarPoint[];
   squadmates?: RadarPoint[];
   naval?: RadarPoint[];
+  rescues?: RadarPoint[];
+  pickups?: RadarPoint[];
+  airTraffic?: { x: number; y: number; rare: boolean }[];
 }
 
 interface RwrRadarProps {
@@ -91,6 +95,19 @@ export const RwrRadar: React.FC<RwrRadarProps> = ({ radar, samLockActive }) => {
               />
               <circle cx={cx} cy={cy} r="1.7" fill={s.suppressed ? '#64748B' : '#EF4444'} />
             </g>
+          );
+        })}
+
+        {/* Hostile AAA Flak Batteries (Amber Diamonds) */}
+        {radar?.aaa?.map((a, i) => {
+          const { cx, cy } = clampToScope(a.x, a.y);
+          return (
+            <polygon
+              key={`aaa-${i}`}
+              points={`${cx},${cy - 2.6} ${cx + 2.6},${cy} ${cx},${cy + 2.6} ${cx - 2.6},${cy}`}
+              fill={a.suppressed ? '#64748B' : '#F97316'}
+              opacity={a.suppressed ? 0.5 : 0.92}
+            />
           );
         })}
 
@@ -166,6 +183,52 @@ export const RwrRadar: React.FC<RwrRadarProps> = ({ radar, samLockActive }) => {
               stroke="#38BDF8"
               strokeWidth="1.2"
               opacity="0.95"
+            />
+          );
+        })}
+
+        {/* Rescue Distress Zones (Orange-Emerald Ring) */}
+        {radar?.rescues?.map((res, i) => {
+          const { cx, cy } = clampToScope(res.x, res.y);
+          return (
+            <circle
+              key={`res-${i}`}
+              cx={cx}
+              cy={cy}
+              r="3.2"
+              fill="none"
+              stroke="#FB923C"
+              strokeWidth="1.2"
+              opacity="0.95"
+            />
+          );
+        })}
+
+        {/* Supply / Ammo / Fuel Pickups */}
+        {radar?.pickups?.map((pk, i) => {
+          const { cx, cy } = clampToScope(pk.x, pk.y);
+          return (
+            <rect
+              key={`pk-${i}`}
+              x={cx - 1.3}
+              y={cy - 1.3}
+              width="2.6"
+              height="2.6"
+              fill="#34D399"
+              opacity="0.88"
+            />
+          );
+        })}
+
+        {/* Commercial Airliners & Rare VIP Traffic (Air Force One / G700) */}
+        {radar?.airTraffic?.map((tr, i) => {
+          const { cx, cy } = clampToScope(tr.x, tr.y);
+          return (
+            <polygon
+              key={`tr-${i}`}
+              points={`${cx},${cy - 2.2} ${cx + 2.2},${cy} ${cx},${cy + 2.2} ${cx - 2.2},${cy}`}
+              fill={tr.rare ? '#FBBF24' : '#38BDF8'}
+              opacity={tr.rare ? 0.98 : 0.72}
             />
           );
         })}
